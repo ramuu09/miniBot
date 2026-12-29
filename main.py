@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 import numpy as np
 
@@ -815,13 +816,17 @@ def main() -> None:
 
     # --- Task 8: TTS-related bot swarm (char_type, duration, pitch; all 2->4->1) ---
     print("\nTTS bot swarm (char_type, duration, pitch; all 2->4->1):")
-    tts_results = train_tts_swarm(steps=150, population_size=20, seed=args.seed + 90)
-    for bot_name in ("char_type", "duration", "pitch"):
-        bot_weights, metric, soft_score = tts_results[bot_name]
-        print(
-            f"  Trained '{bot_name:<9}' (params={count_parameters(bot_weights)}): "
-            f"metric={metric:.4f} | soft={soft_score:.6f} -> minibots/{bot_name}.npy"
-        )
+    tts_paths = [Path(f"minibots/{n}.npy") for n in ("char_type", "duration", "pitch")]
+    if all(p.exists() for p in tts_paths):
+        print("  Reusing existing saved char_type, duration, and pitch specialists.")
+    else:
+        tts_results = train_tts_swarm(steps=150, population_size=20, seed=args.seed + 90)
+        for bot_name in ("char_type", "duration", "pitch"):
+            bot_weights, metric, soft_score = tts_results[bot_name]
+            print(
+                f"  Trained '{bot_name:<9}' (params={count_parameters(bot_weights)}): "
+                f"metric={metric:.4f} | soft={soft_score:.6f} -> minibots/{bot_name}.npy"
+            )
 
     char_bot = load_bot("char_type")
     dur_bot = load_bot("duration")
@@ -829,7 +834,7 @@ def main() -> None:
     print("TTS composer demo:")
     run_tts_demo(("hello", "bot", "swarm"), char_bot=char_bot, dur_bot=dur_bot, pitch_bot=pitch_bot)
 
-    sample_rate = 8000
+    sample_rate = 16000
     print("TTS audio output:")
     for word in ("hello", "bot"):
         seq = compose_tts(word, char_bot, dur_bot, pitch_bot)
@@ -842,18 +847,22 @@ def main() -> None:
         )
 
     print("TTS voice specialists (vowel_formant 2->4->2, consonant_noise 2->4->1):")
-    voice_results = train_voice_specialists(steps=150, population_size=20, seed=args.seed + 95)
-    for bot_name in ("vowel_formant", "consonant_noise"):
-        bot_weights, metric, soft_score = voice_results[bot_name]
-        print(
-            f"  Trained '{bot_name:<15}' (params={count_parameters(bot_weights)}): "
-            f"metric={metric:.4f} | soft={soft_score:.6f} -> minibots/{bot_name}.npy"
-        )
+    voice_paths = [Path(f"minibots/{n}.npy") for n in ("vowel_formant", "consonant_noise")]
+    if all(p.exists() for p in voice_paths):
+        print("  Reusing existing saved vowel_formant and consonant_noise specialists.")
+    else:
+        voice_results = train_voice_specialists(steps=150, population_size=20, seed=args.seed + 95)
+        for bot_name in ("vowel_formant", "consonant_noise"):
+            bot_weights, metric, soft_score = voice_results[bot_name]
+            print(
+                f"  Trained '{bot_name:<15}' (params={count_parameters(bot_weights)}): "
+                f"metric={metric:.4f} | soft={soft_score:.6f} -> minibots/{bot_name}.npy"
+            )
 
     formant_bot = load_bot("vowel_formant")
     noise_bot = load_bot("consonant_noise")
-    print("TTS voice-like audio output (source-filter):")
-    for word in ("hello", "bot"):
+    print("TTS voice-like audio output (glottal + 8 harmonics + biquad formants):")
+    for word in ("hello", "bot", "swarm"):
         seq = compose_tts(word, char_bot, dur_bot, pitch_bot)
         voice_audio = sequence_to_audio(
             seq,
@@ -866,7 +875,7 @@ def main() -> None:
         duration_sec = len(voice_audio) / float(sample_rate)
         print(
             f"  Saved {wav_path} | length={duration_sec:.3f}s "
-            f"({len(voice_audio)} samples @ {sample_rate} Hz)"
+            f"({len(voice_audio)} samples @ {sample_rate} Hz) | exists={wav_path.exists()}"
         )
 
     print("\nRefreshed minibot registry (after TTS swarm):")

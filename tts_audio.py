@@ -1,4 +1,10 @@
-"""Source-filter style pure-NumPy audio synthesizer for the TTS minibot swarm."""
+"""Source-filter pure-NumPy voice synthesizer for the TTS minibot swarm.
+
+Uses a glottal-style sawtooth pulse train + decaying harmonics for voiced sounds,
+two parallel biquad formant resonators driven by the vowel_formant specialist,
+band-limited noise bursts driven by the consonant_noise specialist, and a
+per-phoneme attack/decay envelope.
+"""
 
 from __future__ import annotations
 
@@ -39,74 +45,152 @@ def _predict_noise_amount(
     return 0.04 if char_type_flag >= 0.5 else 0.80
 
 
-def _formant_envelope(freq_hz: float, f1_hz: float, f2_hz: float) -> float:
-    """Simple dual-Gaussian formant gain shaping a harmonic frequency."""
-    bw1 = 180.0
-    bw2 = 320.0
-    g1 = np.exp(-0.5 * ((freq_hz - f1_hz) / bw1) ** 2)
-    g2 = np.exp(-0.5 * ((freq_hz - f2_hz) / bw2) ** 2)
-    return float(0.25 + g1 + 0.7 * g2)
+def _biquad_bandpass(
+    signal: np.ndarray,
+    center_hz: float,
+    bandwidth_hz: float,
+    sample_rate: int,
+) -> np.ndarray:
+    """Apply a simple second-order biquad bandpass resonator (pure NumPy)."""
+    nyquist = 0.45 * float(sample_rate)
+    fc = float(np.clip(center_hz, 60.0, nyquist))
+    bw = max(20.0, float(bandwidth_hz))
+    q = max(0.5, fc / bw)
+
+    omega = 2.0 * np.pi * fc / float(sample_rate)
+    sin_w = float(np.sin(omega))
+    cos_w = float(np.cos(omega))
+    alpha = sin_w / (2.0 * q)
+
+    b0 = alpha
+    b1 = 0.0
+    b2 = -alpha
+    a0 = 1.0 + alpha
+    a1 = -2.0 * cos_w
+    a2 = 1.0 - alpha
+
+    b0 /= a0
+    b1 /= a0
+    b2 /= a0
+    a1 /= a0
+    a2 /= a0
+
+    out = np.zeros_like(signal, dtype=np.float64)
+    x1 = x2 = 0.0
+    y1 = y2 = 0.0
+    for i in range(signal.size):
+        x0 = float(signal[i])
+        y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        out[i] = y0
+        x2, x1 = x1, x0
+        y2, y1 = y1, y0
+    return out
 
 
-def _attack_decay_envelope(
+def _one_pole_lowpass(signal: np.ndarray, cutoff_hz: float, sample_rate: int) -> np.ndarray:
+    """Gentle one-pole low-pass filter to soften a raw sawtooth into a glottal pulse."""
+    dt = 1.0 / float(sample_rate)
+    rc = 1.0 / (2.0 * np.pi * max(40.0, float(cutoff_hz)))
+    alpha = dt / (rc + dt)
+
+    out = np.zeros_like(signal, dtype=np.float64)
+    prev = 0.0
+    for i in range(signal.size):
+        prev = prev + alpha * (float(signal[i]) - prev)
+        out[i] = prev
+    return out
+
+
+def _glottal_source(
+    num_samples: int,
+    f0: float,
+    sample_rate: int,
+    num_harmonics: int = 8,
+) -> np.ndarray:
+    """Generate a rough glottal-style voiced source: low-passed sawtooth + 8 decaying harmonics."""
+    t = np.arange(num_samples, dtype=np.float64) / float(sample_rate)
+    phase = (f0 * t) % 1.0
+    saw = 2.0 * phase - 1.0
+    glottal_pulse = _one_pole_lowpass(saw, cutoff_hz=min(1800.0, 6.0 * f0), sample_rate=sample_rate)
+
+    harmonics = np.zeros(num_samples, dtype=np.float64)
+    nyquist = 0.48 * float(sample_rate)
+    for k in range(1, num_harmonics + 1):
+        hf = k * f0
+        if hf >= nyquist:
+            break
+        amp = 1.0 / (float(k) ** 1.15)
+        harmonics += amp * np.sin(2.0 * np.pi * hf * t)
+
+    source = 0.55 * glottal_pulse + 0.45 * harmonics
+    peak = float(np.max(np.abs(source)))
+    if peak > 1e-8:
+        source /= peak
+    return source
+
+
+def _consonant_noise_burst(
     num_samples: int,
     sample_rate: int,
+    noise_amt: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Generate band-limited noise shaped with a short consonant burst envelope."""
+    white = rng.normal(0.0, 1.0, size=num_samples)
+    band = _biquad_bandpass(white, center_hz=2400.0, bandwidth_hz=1600.0, sample_rate=sample_rate)
+    peak = float(np.max(np.abs(band)))
+    if peak > 1e-8:
+        band /= peak
+
+    # Short burst envelope: fast attack and crisp exponential decay.
+    t_norm = np.linspace(0.0, 1.0, num_samples, dtype=np.float64)
+    burst_env = np.minimum(1.0, t_norm / 0.12) * np.exp(-3.8 * t_norm)
+    return noise_amt * band * burst_env
+
+
+def _phoneme_envelope(
+    num_samples: int,
+    sample_rate: int,
+    duration_sec: float,
     is_vowel: bool,
 ) -> np.ndarray:
-    """Fast-attack, slow-decay amplitude envelope."""
+    """Gentle per-phoneme amplitude envelope (~10 ms attack, duration-based decay)."""
     if num_samples <= 0:
         return np.zeros(0, dtype=np.float64)
 
-    attack_samples = max(1, min(num_samples // 2, int(round((0.012 if is_vowel else 0.008) * sample_rate))))
+    attack_samples = max(1, min(num_samples // 2, int(round(0.010 * sample_rate))))
     decay_samples = num_samples - attack_samples
 
     attack = np.linspace(0.0, 1.0, attack_samples, dtype=np.float64)
     if decay_samples > 0:
-        decay_rate = 2.6 if is_vowel else 4.2
+        # Longer phonemes decay more gently; shorter phonemes decay faster.
+        decay_rate = float(np.clip(0.55 / max(0.06, duration_sec), 1.6, 5.0))
+        if not is_vowel:
+            decay_rate *= 1.25
         decay = np.exp(-decay_rate * np.linspace(0.0, 1.0, decay_samples, dtype=np.float64))
-        # Ensure clean zero ending to avoid clicks.
         tail = min(decay_samples, max(1, int(0.008 * sample_rate)))
         decay[-tail:] *= np.linspace(1.0, 0.0, tail, dtype=np.float64)
-        env = np.concatenate([attack, decay])
-    else:
-        env = attack
-    return env
-
-
-def _filtered_noise(num_samples: int, is_vowel: bool, rng: np.random.Generator) -> np.ndarray:
-    """Generate lightly shaped noise (soft low-pass for breathiness, sharper for consonants)."""
-    white = rng.normal(0.0, 1.0, size=num_samples)
-    if num_samples < 3:
-        return white
-    if is_vowel:
-        kernel = np.array([0.25, 0.5, 0.25], dtype=np.float64)
-        shaped = np.convolve(white, kernel, mode="same")
-    else:
-        # High-frequency emphasis for fricative/plosive consonant texture.
-        shaped = np.diff(white, prepend=0.0)
-    peak = float(np.max(np.abs(shaped)))
-    if peak > 1e-8:
-        shaped /= peak
-    return shaped
+        return np.concatenate([attack, decay])
+    return attack
 
 
 def sequence_to_audio(
     sequence: list[dict[str, object]],
-    sample_rate: int = 8000,
+    sample_rate: int = 16000,
     gap_seconds: float = 0.02,
     min_freq: float = 120.0,
     max_freq: float = 280.0,
     min_duration: float = 0.06,
     max_duration: float = 0.28,
-    amplitude: float = 0.65,
+    amplitude: float = 0.72,
     formant_bot: WeightDict | None = None,
     noise_bot: WeightDict | None = None,
     seed: int = 0,
 ) -> np.ndarray:
-    """Synthesize a voice-like 1-D float32 audio array using a simple source-filter model.
+    """Synthesize a rough voice-like 1-D float32 audio array from a TTS sequence.
 
-    - Vowels: sum of 3 harmonics shaped by (F1, F2) formant frequencies + fast-attack/slow-decay envelope.
-    - Consonants: mixes in filtered noise controlled by consonant_noise.
+    - Vowels: glottal pulse train + 8 decaying harmonics through two biquad formant resonators (F1, F2).
+    - Consonants: band-limited noise burst modulated by consonant_noise + subtle voiced bed.
     """
     rng = np.random.default_rng(seed)
     segments: list[np.ndarray] = []
@@ -125,25 +209,23 @@ def sequence_to_audio(
         noise_amt = _predict_noise_amount(noise_bot, char_type_flag)
 
         num_samples = max(1, int(round(duration_sec * sample_rate)))
-        t = np.arange(num_samples, dtype=np.float64) / float(sample_rate)
+        source = _glottal_source(num_samples, f0=f0, sample_rate=sample_rate, num_harmonics=8)
 
-        # Voiced harmonic source shaped by F1/F2 formants (3 harmonics).
-        voiced = np.zeros(num_samples, dtype=np.float64)
-        for harmonic in (1, 2, 3):
-            hf = harmonic * f0
-            gain = _formant_envelope(hf, f1_hz, f2_hz) / float(harmonic)
-            voiced += gain * np.sin(2.0 * np.pi * hf * t)
+        # Two parallel biquad formant resonators (F1, F2).
+        f1_res = _biquad_bandpass(source, center_hz=f1_hz, bandwidth_hz=110.0, sample_rate=sample_rate)
+        f2_res = _biquad_bandpass(source, center_hz=f2_hz, bandwidth_hz=160.0, sample_rate=sample_rate)
+        voiced = 0.65 * f1_res + 0.55 * f2_res + 0.15 * source
         voiced_peak = float(np.max(np.abs(voiced)))
         if voiced_peak > 1e-8:
             voiced /= voiced_peak
 
-        noise = _filtered_noise(num_samples, is_vowel=is_vowel, rng=rng)
+        noise_burst = _consonant_noise_burst(num_samples, sample_rate, noise_amt=noise_amt, rng=rng)
         if is_vowel:
-            signal = (1.0 - 0.5 * noise_amt) * voiced + (0.25 * noise_amt) * noise
+            signal = (1.0 - 0.35 * noise_amt) * voiced + 0.20 * noise_burst
         else:
-            signal = (1.0 - noise_amt) * 0.4 * voiced + noise_amt * noise
+            signal = (1.0 - noise_amt) * 0.35 * voiced + noise_burst
 
-        env = _attack_decay_envelope(num_samples, sample_rate, is_vowel=is_vowel)
+        env = _phoneme_envelope(num_samples, sample_rate, duration_sec=duration_sec, is_vowel=is_vowel)
         tone = amplitude * signal * env
 
         segments.append(tone.astype(np.float32))
@@ -163,7 +245,7 @@ def sequence_to_audio(
 def save_wav(
     audio: np.ndarray,
     path: str | Path,
-    sample_rate: int = 8000,
+    sample_rate: int = 16000,
 ) -> Path:
     """Save a 1-D audio array in [-1, 1] as a mono 16-bit PCM .wav file."""
     out_path = Path(path)
