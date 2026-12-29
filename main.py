@@ -26,12 +26,21 @@ from evaluator import (
     evaluate_gt_half_same,
     evaluate_gt_half_same_soft,
     evaluate_gt_half_soft,
+    evaluate_plant_water,
+    evaluate_plant_water_soft,
     evaluate_xor,
     evaluate_xor_raw,
     evaluate_xor_raw_soft,
     evaluate_xor_soft,
 )
-from model import WeightDict, count_parameters, feature_xor, feature_xor_raw, forward_sigmoid
+from model import (
+    WeightDict,
+    count_parameters,
+    feature_plant_water,
+    feature_xor,
+    feature_xor_raw,
+    forward_sigmoid,
+)
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
@@ -42,10 +51,12 @@ from weight_generator import (
     generate_even_odd_weights,
     generate_gt_half_same_weights,
     generate_gt_half_weights,
+    generate_plant_water_weights,
     generate_xor_raw_weights,
     generate_xor_weights,
     gt_half_config,
     gt_half_same_config,
+    plant_water_config,
     xor_config,
     xor_raw_config,
 )
@@ -631,6 +642,81 @@ def main() -> None:
         )
 
     print("\nRefreshed minibot registry (after XOR-raw):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
+
+    # --- Task 6: Real-world plant-watering specialist (2 -> 4 -> 1, 17 params) ---
+    print("\nPlant-watering task ([soil_moisture, hours_since_last_water], 2->4->1):")
+    pw_cfg = plant_water_config()
+    pw_cfg.validate()
+    pw_seed = args.seed + 70
+    pw_weights = generate_plant_water_weights(seed=pw_seed)
+    print(
+        f"Plant-Water Model | {pw_cfg.input_dim}->{pw_cfg.hidden_dim}->{pw_cfg.output_dim} "
+        f"(params={count_parameters(pw_weights)}, seed={pw_seed})"
+    )
+    pw_init_soft = evaluate_plant_water_soft(pw_weights)
+    pw_init_hard = evaluate_plant_water(pw_weights)
+    print(
+        f"Initial | soft={pw_init_soft.score:.6f} | "
+        f"hard_acc={pw_init_hard:.2f} ({int(round(pw_init_hard * 20))}/20)"
+    )
+
+    pw_loop_cfg = ImprovementConfig(
+        steps=200,
+        population_size=24,
+        noise_scale=0.1,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=pw_seed,
+    )
+    pw_best, pw_best_soft, pw_best_hard = run_with_soft_search(
+        pw_weights,
+        soft_eval_fn=evaluate_plant_water_soft,
+        hard_eval_fn=evaluate_plant_water,
+        loop_config=pw_loop_cfg,
+        early_stop_hard_threshold=0.95,
+        early_stop_patience=1,
+        print_every=40,
+    )
+    print(
+        f"Final   | soft={pw_best_soft.score:.6f} | "
+        f"hard_acc={pw_best_hard:.2f} ({int(round(pw_best_hard * 20))}/20)"
+    )
+
+    pw_path, pw_meta_path = save_minibot(
+        pw_best,
+        weights_path="minibots/plant_water.npy",
+        task_name="plant_water",
+        accuracy=pw_best_hard,
+    )
+    print(f"Saved weights to {pw_path}")
+    print(f"Saved metadata to {pw_meta_path}")
+
+    print("Plant-watering predictions (5 example readings):")
+    sample_readings = np.array(
+        [
+            [0.20, 0.30],  # dry soil -> water (1)
+            [0.80, 0.20],  # moist & recent -> skip (0)
+            [0.60, 0.85],  # moist but overdue -> water (1)
+            [0.50, 0.45],  # moist & recent -> skip (0)
+            [0.12, 0.90],  # dry & overdue -> water (1)
+        ],
+        dtype=np.float64,
+    )
+    sample_labels = ((sample_readings[:, 0] < 0.35) | (sample_readings[:, 1] > 0.7)).astype(int)
+    sample_probs = forward_sigmoid(pw_best, feature_plant_water(sample_readings)).ravel()
+    for (moist, hours), prob, target in zip(sample_readings, sample_probs, sample_labels):
+        pred = int(prob >= 0.5)
+        print(
+            f"  moisture={moist:.2f}, hours={hours:.2f} -> "
+            f"sigmoid={prob:.4f} | pred={pred} | target={target}"
+        )
+
+    print("\nRefreshed minibot registry (after plant_water):")
     for entry in list_bots():
         print(
             f"  - {entry['name']:<16} | task={entry['task']:<16} | "

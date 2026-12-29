@@ -11,6 +11,7 @@ from model import (
     feature_controller,
     feature_even_odd,
     feature_gt_half,
+    feature_plant_water,
     feature_xor,
     feature_xor_raw,
     forward,
@@ -197,6 +198,43 @@ def evaluate_xor_raw(weights: WeightDict) -> float:
 def evaluate_xor_raw_soft(weights: WeightDict) -> EvalResult:
     """Evaluate raw 2-input XOR using negative MSE on sigmoid outputs (higher is better)."""
     _, inputs, targets = _xor_raw_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def _plant_water_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """20 balanced realistic readings: [soil_moisture, hours_since_last_water].
+
+    Target is 1 if soil_moisture < 0.35 or hours_since_last_water > 0.7, else 0.
+    """
+    pairs = np.array(
+        [
+            # Label 0: moist enough and watered recently (10 points)
+            [0.40, 0.10], [0.50, 0.20], [0.60, 0.15], [0.70, 0.30], [0.80, 0.25],
+            [0.90, 0.10], [0.45, 0.50], [0.65, 0.60], [0.75, 0.65], [0.55, 0.40],
+            # Label 1: dry soil or overdue for watering (10 points)
+            [0.10, 0.90], [0.20, 0.85], [0.30, 0.75], [0.15, 0.20], [0.25, 0.40],
+            [0.32, 0.55], [0.50, 0.80], [0.70, 0.90], [0.85, 0.85], [0.40, 0.95],
+        ],
+        dtype=np.float64,
+    )
+    inputs = feature_plant_water(pairs)
+    targets = ((pairs[:, 0] < 0.35) | (pairs[:, 1] > 0.7)).astype(np.float64)
+    return pairs, inputs, targets
+
+
+def evaluate_plant_water(weights: WeightDict) -> float:
+    """Evaluate hard accuracy on the 20 plant-watering readings using sigmoid output."""
+    _, inputs, targets = _plant_water_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_plant_water_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate plant watering using negative MSE on sigmoid outputs (higher is better)."""
+    _, inputs, targets = _plant_water_data()
     probabilities = forward_sigmoid(weights, inputs).ravel()
     loss = mse_loss(probabilities, targets)
     return EvalResult(loss=loss, score=-loss)

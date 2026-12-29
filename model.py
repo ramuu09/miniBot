@@ -85,3 +85,8 @@ def feature_xor(pairs: np.ndarray) -> np.ndarray:
 def feature_xor_raw(pairs: np.ndarray) -> np.ndarray:
     """Map 2-column XOR input pairs (x1, x2) to raw 2D features: [x1, x2]."""
     return np.asarray(pairs, dtype=np.float64).reshape(-1, 2)
+
+
+def feature_plant_water(pairs: np.ndarray) -> np.ndarray:
+    """Map [soil_moisture, hours_since_last_water] pairs to raw 2D features."""
+    return np.asarray(pairs, dtype=np.float64).reshape(-1, 2)
