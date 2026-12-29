@@ -49,6 +49,7 @@ from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
 from tts_audio import save_wav, sequence_to_audio
+from tts_fragments import FRAGMENT_LIBRARY, render_with_fragments
 from tts_swarm import compose_tts, run_tts_demo, train_tts_swarm, train_voice_specialists
 from weight_generator import (
     controller_config,
@@ -876,6 +877,22 @@ def main() -> None:
         print(
             f"  Saved {wav_path} | length={duration_sec:.3f}s "
             f"({len(voice_audio)} samples @ {sample_rate} Hz) | exists={wav_path.exists()}"
+        )
+
+    print(f"TTS fragment-based rendering ({len(FRAGMENT_LIBRARY)} fragments loaded):")
+    for word in ("hello", "bot", "swarm"):
+        frag_audio = render_with_fragments(
+            word,
+            char_bot=char_bot,
+            dur_bot=dur_bot,
+            pitch_bot=pitch_bot,
+            sample_rate=sample_rate,
+        )
+        wav_path = save_wav(frag_audio, f"minibots/{word}_frag.wav", sample_rate=sample_rate)
+        duration_sec = len(frag_audio) / float(sample_rate)
+        print(
+            f"  Saved {wav_path} | length={duration_sec:.3f}s "
+            f"({len(frag_audio)} samples @ {sample_rate} Hz) | exists={wav_path.exists()}"
         )
 
     print("\nRefreshed minibot registry (after TTS swarm):")
