@@ -8,6 +8,7 @@ from evaluator import evaluate_even_odd
 from model import count_parameters
 from self_improve import self_improve_even_odd
 from weight_generator import even_odd_config, generate_even_odd_weights
+from weight_writer import load_minibot_weights, save_minibot
 
 
 def parse_args() -> argparse.Namespace:
@@ -48,10 +49,25 @@ def main() -> None:
         max_cycles=5,
         seed=args.seed,
     )
-    del improved_weights
     print(
         f"Final accuracy (0-19): {final_accuracy:.2f} "
         f"({int(round(final_accuracy * 20))}/20)"
+    )
+
+    weights_path, meta_path = save_minibot(
+        improved_weights,
+        weights_path="minibots/even_odd.npy",
+        task_name="even_odd",
+        accuracy=final_accuracy,
+    )
+    print(f"Saved weights to {weights_path}")
+    print(f"Saved metadata to {meta_path}")
+
+    reloaded_weights = load_minibot_weights(weights_path)
+    reloaded_accuracy = evaluate_even_odd(reloaded_weights)
+    print(
+        f"Reloaded accuracy (0-19): {reloaded_accuracy:.2f} "
+        f"({int(round(reloaded_accuracy * 20))}/20)"
     )
 
 

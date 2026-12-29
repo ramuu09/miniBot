@@ -68,3 +68,36 @@ def load_weights(path: str | Path) -> WeightDict:
     """Load weights from a NumPy archive (.npz)."""
     with np.load(path) as data:
         return {name: data[name].copy() for name in data.files}
+
+
+def save_minibot(
+    weights: WeightDict,
+    weights_path: str | Path = "minibots/even_odd.npy",
+    task_name: str = "even_odd",
+    accuracy: float = 0.0,
+    metadata_path: str | Path | None = None,
+) -> tuple[Path, Path]:
+    """Save final minibot weights to a .npy file alongside a JSON metadata file."""
+    import json
+    from datetime import datetime, timezone
+
+    out_weights = Path(weights_path)
+    out_weights.parent.mkdir(parents=True, exist_ok=True)
+    np.save(out_weights, weights, allow_pickle=True)
+
+    out_meta = Path(metadata_path) if metadata_path is not None else out_weights.with_suffix(".json")
+    out_meta.parent.mkdir(parents=True, exist_ok=True)
+    metadata = {
+        "task": task_name,
+        "accuracy": float(accuracy),
+        "date": datetime.now(timezone.utc).isoformat(),
+    }
+    out_meta.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    return out_weights, out_meta
+
+
+def load_minibot_weights(weights_path: str | Path = "minibots/even_odd.npy") -> WeightDict:
+    """Load a minibot weight dictionary saved as a .npy file."""
+    loaded = np.load(weights_path, allow_pickle=True).item()
+    return {name: np.array(arr, copy=True) for name, arr in loaded.items()}
+
