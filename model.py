@@ -44,3 +44,9 @@ def forward(weights: WeightDict, inputs: np.ndarray) -> np.ndarray:
     """Run a forward pass through the two-layer tanh MLP."""
     hidden = np.tanh(inputs @ weights["W1"] + weights["b1"])
     return hidden @ weights["W2"] + weights["b2"]
+
+
+def forward_sigmoid(weights: WeightDict, inputs: np.ndarray) -> np.ndarray:
+    """Run a forward pass and apply a numerically stable sigmoid to the output."""
+    logits = np.clip(forward(weights, inputs), -500.0, 500.0)
+    return 1.0 / (1.0 + np.exp(-logits))

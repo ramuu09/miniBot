@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from model import WeightDict, forward
+from model import WeightDict, forward, forward_sigmoid
 
 
 @dataclass(frozen=True)
@@ -48,11 +48,11 @@ def make_default_task(
 
 
 def evaluate_even_odd(weights: WeightDict) -> float:
-    """Evaluate even/odd accuracy on numbers 0..19 (0=even, 1=odd)."""
+    """Evaluate even/odd accuracy on numbers 0..19 (0=even, 1=odd) using sigmoid output."""
     numbers = np.arange(20, dtype=np.float64)
     inputs = numbers.reshape(-1, 1)
     targets = (np.arange(20) % 2).astype(int)
-    raw_outputs = forward(weights, inputs).ravel()
-    predictions = (raw_outputs >= 0.5).astype(int)
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
     return float(np.mean(predictions == targets))
 
