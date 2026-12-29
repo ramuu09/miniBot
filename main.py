@@ -48,7 +48,7 @@ from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
 from tts_audio import save_wav, sequence_to_audio
-from tts_swarm import compose_tts, run_tts_demo, train_tts_swarm
+from tts_swarm import compose_tts, run_tts_demo, train_tts_swarm, train_voice_specialists
 from weight_generator import (
     controller_config,
     even_odd_config,
@@ -839,6 +839,34 @@ def main() -> None:
         print(
             f"  Saved {wav_path} | length={duration_sec:.3f}s "
             f"({len(audio)} samples @ {sample_rate} Hz)"
+        )
+
+    print("TTS voice specialists (vowel_formant 2->4->2, consonant_noise 2->4->1):")
+    voice_results = train_voice_specialists(steps=150, population_size=20, seed=args.seed + 95)
+    for bot_name in ("vowel_formant", "consonant_noise"):
+        bot_weights, metric, soft_score = voice_results[bot_name]
+        print(
+            f"  Trained '{bot_name:<15}' (params={count_parameters(bot_weights)}): "
+            f"metric={metric:.4f} | soft={soft_score:.6f} -> minibots/{bot_name}.npy"
+        )
+
+    formant_bot = load_bot("vowel_formant")
+    noise_bot = load_bot("consonant_noise")
+    print("TTS voice-like audio output (source-filter):")
+    for word in ("hello", "bot"):
+        seq = compose_tts(word, char_bot, dur_bot, pitch_bot)
+        voice_audio = sequence_to_audio(
+            seq,
+            sample_rate=sample_rate,
+            formant_bot=formant_bot,
+            noise_bot=noise_bot,
+            seed=args.seed,
+        )
+        wav_path = save_wav(voice_audio, f"minibots/{word}_voice.wav", sample_rate=sample_rate)
+        duration_sec = len(voice_audio) / float(sample_rate)
+        print(
+            f"  Saved {wav_path} | length={duration_sec:.3f}s "
+            f"({len(voice_audio)} samples @ {sample_rate} Hz)"
         )
 
     print("\nRefreshed minibot registry (after TTS swarm):")

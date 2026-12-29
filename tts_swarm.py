@@ -146,6 +146,123 @@ def train_tts_swarm(
     return results
 
 
+def _build_voice_data() -> tuple[
+    tuple[np.ndarray, np.ndarray],
+    tuple[np.ndarray, np.ndarray],
+]:
+    """Build small labeled datasets for vowel_formant (F1, F2) and consonant_noise."""
+    # vowel_formant inputs: [char_type (1=vowel, 0=consonant), pitch (0..1)]
+    # targets: normalized [F1, F2] in [0, 1] (mapped to ~300-850 Hz and ~900-2400 Hz)
+    vf_x = np.array(
+        [
+            [1.0, 0.20], [1.0, 0.35], [1.0, 0.50], [1.0, 0.60],
+            [1.0, 0.70], [1.0, 0.80], [1.0, 0.85], [1.0, 0.92],
+            [0.0, 0.25], [0.0, 0.32], [0.0, 0.40], [0.0, 0.55],
+            [1.0, 0.25], [1.0, 0.45], [1.0, 0.65], [1.0, 0.75],
+            [0.0, 0.20], [0.0, 0.30], [0.0, 0.38], [0.0, 0.48],
+        ],
+        dtype=np.float64,
+    )
+    vf_y = np.array(
+        [
+            [0.25, 0.15], [0.35, 0.25], [0.65, 0.35], [0.55, 0.45],
+            [0.45, 0.60], [0.30, 0.75], [0.22, 0.85], [0.15, 0.90],
+            [0.40, 0.40], [0.40, 0.40], [0.40, 0.40], [0.40, 0.40],
+            [0.28, 0.18], [0.58, 0.32], [0.50, 0.52], [0.38, 0.68],
+            [0.40, 0.40], [0.40, 0.40], [0.40, 0.40], [0.40, 0.40],
+        ],
+        dtype=np.float64,
+    )
+
+    # consonant_noise inputs: [char_type (1=vowel, 0=consonant), 1 - char_type]
+    # targets: noise amount in [0, 1] (high for consonants, low breathiness for vowels)
+    cn_x = np.array(
+        [
+            [1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0],
+            [1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [1.0, 0.0],
+            [0.0, 1.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0],
+            [0.0, 1.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0],
+        ],
+        dtype=np.float64,
+    )
+    cn_y = np.array(
+        [
+            0.04, 0.05, 0.03, 0.06, 0.04, 0.05, 0.04, 0.05, 0.03, 0.06,
+            0.80, 0.85, 0.78, 0.82, 0.88, 0.76, 0.84, 0.79, 0.83, 0.81,
+        ],
+        dtype=np.float64,
+    )
+    return (vf_x, vf_y), (cn_x, cn_y)
+
+
+def _train_formant_specialist(
+    inputs: np.ndarray,
+    targets: np.ndarray,
+    steps: int = 150,
+    population_size: int = 20,
+    noise_scale: float = 0.15,
+    seed: int = 95,
+) -> tuple[WeightDict, float, float]:
+    """Train a 2->4->2 vowel_formant specialist outputting normalized (F1, F2)."""
+    config = ModelConfig(input_dim=2, hidden_dim=4, output_dim=2)
+    config.validate()
+
+    rng = np.random.default_rng(seed)
+    init_weights = xavier_weights(config, rng=rng)
+
+    def eval_soft(weights: WeightDict) -> EvalResult:
+        preds = forward_sigmoid(weights, inputs)
+        loss = mse_loss(preds, targets)
+        return EvalResult(loss=loss, score=-loss)
+
+    loop_cfg = ImprovementConfig(
+        steps=steps,
+        population_size=population_size,
+        noise_scale=noise_scale,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=seed,
+    )
+    outcome = run_improvement_loop(
+        initial_weights=init_weights,
+        eval_fn=eval_soft,
+        config=loop_cfg,
+    )
+    best_weights = outcome.best_weights
+    preds = forward_sigmoid(best_weights, inputs)
+    final_metric = float(max(0.0, 1.0 - np.mean(np.abs(preds - targets))))
+    save_minibot(
+        best_weights,
+        weights_path="minibots/vowel_formant.npy",
+        task_name="vowel_formant",
+        accuracy=final_metric,
+    )
+    return best_weights, final_metric, outcome.best_result.score
+
+
+def train_voice_specialists(
+    steps: int = 150,
+    population_size: int = 20,
+    seed: int = 95,
+) -> dict[str, tuple[WeightDict, float, float]]:
+    """Train and save vowel_formant (2->4->2) and consonant_noise (2->4->1)."""
+    (vf_x, vf_y), (cn_x, cn_y) = _build_voice_data()
+    return {
+        "vowel_formant": _train_formant_specialist(
+            vf_x, vf_y, steps=steps, population_size=population_size, seed=seed
+        ),
+        "consonant_noise": _train_single_specialist(
+            "consonant_noise",
+            cn_x,
+            cn_y,
+            is_binary=False,
+            steps=steps,
+            population_size=population_size,
+            seed=seed + 1,
+        ),
+    }
+
+
 def compose_tts(
     text: str,
     char_bot: WeightDict,
