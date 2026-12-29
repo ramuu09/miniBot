@@ -47,6 +47,7 @@ from model import (
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
+from tts_swarm import run_tts_demo, train_tts_swarm
 from weight_generator import (
     controller_config,
     even_odd_config,
@@ -805,6 +806,29 @@ def main() -> None:
         )
 
     print("\nRefreshed minibot registry (after needs_attention):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
+
+    # --- Task 8: TTS-related bot swarm (char_type, duration, pitch; all 2->4->1) ---
+    print("\nTTS bot swarm (char_type, duration, pitch; all 2->4->1):")
+    tts_results = train_tts_swarm(steps=150, population_size=20, seed=args.seed + 90)
+    for bot_name in ("char_type", "duration", "pitch"):
+        bot_weights, metric, soft_score = tts_results[bot_name]
+        print(
+            f"  Trained '{bot_name:<9}' (params={count_parameters(bot_weights)}): "
+            f"metric={metric:.4f} | soft={soft_score:.6f} -> minibots/{bot_name}.npy"
+        )
+
+    char_bot = load_bot("char_type")
+    dur_bot = load_bot("duration")
+    pitch_bot = load_bot("pitch")
+    print("TTS composer demo:")
+    run_tts_demo(("hello", "bot", "swarm"), char_bot=char_bot, dur_bot=dur_bot, pitch_bot=pitch_bot)
+
+    print("\nRefreshed minibot registry (after TTS swarm):")
     for entry in list_bots():
         print(
             f"  - {entry['name']:<16} | task={entry['task']:<16} | "
