@@ -84,3 +84,44 @@ def run_improvement_loop(
         best_result=best_result,
         history=history,
     )
+
+
+def self_improve_even_odd(
+    initial_weights: WeightDict,
+    eval_fn: Callable[[WeightDict], float] | None = None,
+    max_cycles: int = 5,
+    noise_scale: float = 0.5,
+    seed: int = 0,
+) -> tuple[WeightDict, float]:
+    """Run up to max_cycles of perturb-and-keep self-improvement on accuracy."""
+    from evaluator import evaluate_even_odd
+
+    score_fn = eval_fn if eval_fn is not None else evaluate_even_odd
+    rng = np.random.default_rng(seed)
+
+    current_weights = {name: arr.copy() for name, arr in initial_weights.items()}
+    current_score = score_fn(current_weights)
+
+    for cycle in range(1, max_cycles + 1):
+        if current_score >= 1.0:
+            print(f"Cycle {cycle}/{max_cycles} | accuracy={current_score:.2f} (target reached)")
+            break
+
+        candidate = perturb_weights(current_weights, noise_scale=noise_scale, rng=rng)
+        candidate_score = score_fn(candidate)
+
+        if candidate_score > current_score:
+            current_weights = candidate
+            current_score = candidate_score
+            status = "kept"
+        else:
+            status = "rejected"
+
+        print(
+            f"Cycle {cycle}/{max_cycles} | "
+            f"candidate={candidate_score:.2f} | "
+            f"accuracy={current_score:.2f} ({status})"
+        )
+
+    return current_weights, current_score
+

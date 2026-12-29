@@ -6,6 +6,7 @@ import argparse
 
 from evaluator import evaluate_even_odd
 from model import count_parameters
+from self_improve import self_improve_even_odd
 from weight_generator import even_odd_config, generate_even_odd_weights
 
 
@@ -38,7 +39,20 @@ def main() -> None:
         print(f"  {name}: {array.shape} (dtype={array.dtype})")
 
     accuracy = evaluate_even_odd(weights)
-    print(f"Even/Odd accuracy (0-19): {accuracy:.2f} ({int(round(accuracy * 20))}/20)")
+    print(f"Initial accuracy (0-19): {accuracy:.2f} ({int(round(accuracy * 20))}/20)")
+
+    print("Running self-improvement loop (max 5 cycles):")
+    improved_weights, final_accuracy = self_improve_even_odd(
+        weights,
+        eval_fn=evaluate_even_odd,
+        max_cycles=5,
+        seed=args.seed,
+    )
+    del improved_weights
+    print(
+        f"Final accuracy (0-19): {final_accuracy:.2f} "
+        f"({int(round(final_accuracy * 20))}/20)"
+    )
 
 
 if __name__ == "__main__":
