@@ -30,6 +30,7 @@ from evaluator import (
 from model import WeightDict, count_parameters, forward_sigmoid
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
+from spawn import spawn_specialist
 from weight_generator import (
     controller_config,
     even_odd_config,
@@ -476,6 +477,29 @@ def main() -> None:
         hybrid_summary=hybrid_summary,
     )
     print(f"Saved composition metadata to {composed_meta}")
+
+    # --- On-demand specialist spawner demo ---
+    print("\nSpawner demo (on-demand 2->4->1 specialist for 'abs(x) > 2'):")
+    spawn_acc, spawned_weights = spawn_specialist(
+        task_name="abs_gt_2",
+        feature_fn=lambda x: np.column_stack([np.abs(x), np.zeros_like(x)]),
+        target_fn=lambda x: (np.abs(x) > 2.0).astype(np.float64),
+        steps=100,
+        seed=args.seed + 40,
+    )
+    print(
+        f"  Spawned 'abs_gt_2' (params={count_parameters(spawned_weights)}): "
+        f"accuracy={spawn_acc:.2f} ({int(round(spawn_acc * 20))}/20)"
+    )
+    print("  Saved weights to minibots/abs_gt_2.npy")
+    print("  Saved metadata to minibots/abs_gt_2.json")
+
+    print("\nRefreshed minibot registry (minibots/):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
 
     run_merge_demo(seed_a=args.seed + 1, seed_b=args.seed + 2)
 
