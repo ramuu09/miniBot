@@ -80,3 +80,15 @@ def generate_even_odd_weights(seed: int = 0) -> WeightDict:
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)
 
+
+def gt_half_config() -> ModelConfig:
+    """Return the tiny 1 -> 4 -> 1 MLP config (13 params) for 'x > 0.5'."""
+    return ModelConfig(input_dim=1, hidden_dim=4, output_dim=1)
+
+
+def generate_gt_half_weights(seed: int = 10) -> WeightDict:
+    """Deterministically generate initial weights for the 1 -> 4 -> 1 'x > 0.5' MLP."""
+    cfg = gt_half_config()
+    rng = np.random.default_rng(seed)
+    return xavier_weights(cfg, rng=rng)
+

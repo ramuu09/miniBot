@@ -56,3 +56,37 @@ def evaluate_even_odd(weights: WeightDict) -> float:
     predictions = (probabilities >= 0.5).astype(int)
     return float(np.mean(predictions == targets))
 
+
+def evaluate_even_odd_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate even/odd using negative MSE on sigmoid outputs (higher is better)."""
+    numbers = np.arange(20, dtype=np.float64)
+    inputs = numbers.reshape(-1, 1)
+    targets = (np.arange(20) % 2).astype(np.float64)
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def _gt_half_data() -> tuple[np.ndarray, np.ndarray]:
+    """Balanced 20-point grid on [0, 1] for the 'x > 0.5' classification task."""
+    values = np.linspace(0.0, 1.0, 20, dtype=np.float64)
+    inputs = values.reshape(-1, 1)
+    targets = (values > 0.5).astype(np.float64)
+    return inputs, targets
+
+
+def evaluate_gt_half(weights: WeightDict) -> float:
+    """Evaluate hard accuracy for the 'x > 0.5' task using sigmoid output."""
+    inputs, targets = _gt_half_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_gt_half_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate 'x > 0.5' using negative MSE on sigmoid outputs (higher is better)."""
+    inputs, targets = _gt_half_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+

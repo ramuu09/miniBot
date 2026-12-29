@@ -1,19 +1,30 @@
-"""CLI entry point for the tiny weight-space even/odd minibot."""
+"""CLI entry point for tiny weight-space minibots (even/odd and x > 0.5)."""
 
 from __future__ import annotations
 
 import argparse
 
-from evaluator import EvalResult, evaluate_even_odd
+from evaluator import (
+    EvalResult,
+    evaluate_even_odd,
+    evaluate_even_odd_soft,
+    evaluate_gt_half,
+    evaluate_gt_half_soft,
+)
 from model import WeightDict, count_parameters
 from self_improve import ImprovementConfig, run_improvement_loop
-from weight_generator import even_odd_config, generate_even_odd_weights
+from weight_generator import (
+    even_odd_config,
+    generate_even_odd_weights,
+    generate_gt_half_weights,
+    gt_half_config,
+)
 from weight_writer import load_minibot_weights, merge_minibots, save_minibot
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run the 1->4->1 even/odd minibot with run_improvement_loop and merge demo."
+        description="Run soft-scored self-improvement for even/odd and x > 0.5 minibots."
     )
     parser.add_argument(
         "--seed",
@@ -24,10 +35,44 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def evaluate_even_odd_result(weights: WeightDict) -> EvalResult:
-    """Adapt evaluate_even_odd accuracy (0..1) into an EvalResult for run_improvement_loop."""
-    accuracy = evaluate_even_odd(weights)
-    return EvalResult(loss=1.0 - accuracy, score=accuracy)
+def run_with_soft_search(
+    weights: WeightDict,
+    soft_eval_fn,
+    hard_eval_fn,
+    loop_config: ImprovementConfig,
+) -> tuple[WeightDict, EvalResult, float]:
+    """Run run_improvement_loop on a soft evaluator and print progress every 10 steps."""
+    # Track hard accuracy of the best soft-scoring weights seen so far.
+    best_state = {"soft": float("-inf"), "hard": 0.0}
+    hard_by_soft: dict[float, float] = {}
+
+    def tracked_soft_eval(candidate: WeightDict) -> EvalResult:
+        res = soft_eval_fn(candidate)
+        if res.score > best_state["soft"]:
+            best_state["soft"] = res.score
+            best_state["hard"] = hard_eval_fn(candidate)
+        hard_by_soft[res.score] = best_state["hard"]
+        return res
+
+    outcome = run_improvement_loop(
+        initial_weights=weights,
+        eval_fn=tracked_soft_eval,
+        config=loop_config,
+    )
+
+    print("Progress (every 10 steps):")
+    for record in outcome.history:
+        if record.step % 10 == 0:
+            hard_acc = hard_by_soft.get(record.best_score, best_state["hard"])
+            print(
+                f"  Step {record.step:>2}/{loop_config.steps} | "
+                f"soft={record.best_score:.6f} | "
+                f"hard_acc={hard_acc:.2f} | "
+                f"improved={record.improved}"
+            )
+
+    final_hard = hard_eval_fn(outcome.best_weights)
+    return outcome.best_weights, outcome.best_result, final_hard
 
 
 def run_merge_demo(seed_a: int = 1, seed_b: int = 2) -> None:
@@ -64,23 +109,28 @@ def run_merge_demo(seed_a: int = 1, seed_b: int = 2) -> None:
 
 def main() -> None:
     args = parse_args()
-    config = even_odd_config()
-    config.validate()
 
-    weights = generate_even_odd_weights(seed=args.seed)
+    # --- Task 1: Even/Odd ---
+    eo_config = even_odd_config()
+    eo_config.validate()
+    eo_weights = generate_even_odd_weights(seed=args.seed)
 
     print(
-        f"Even/Odd Model | {config.input_dim}->{config.hidden_dim}->{config.output_dim} "
-        f"(params={count_parameters(weights)}, seed={args.seed})"
+        f"Even/Odd Model | {eo_config.input_dim}->{eo_config.hidden_dim}->{eo_config.output_dim} "
+        f"(params={count_parameters(eo_weights)}, seed={args.seed})"
     )
     print("Initial weight shapes:")
-    for name, array in weights.items():
+    for name, array in eo_weights.items():
         print(f"  {name}: {array.shape} (dtype={array.dtype})")
 
-    accuracy = evaluate_even_odd(weights)
-    print(f"Initial accuracy (0-19): {accuracy:.2f} ({int(round(accuracy * 20))}/20)")
+    eo_init_soft = evaluate_even_odd_soft(eo_weights)
+    eo_init_hard = evaluate_even_odd(eo_weights)
+    print(
+        f"Initial | soft={eo_init_soft.score:.6f} | "
+        f"hard_acc={eo_init_hard:.2f} ({int(round(eo_init_hard * 20))}/20)"
+    )
 
-    loop_config = ImprovementConfig(
+    eo_loop_config = ImprovementConfig(
         steps=80,
         population_size=16,
         noise_scale=0.15,
@@ -89,53 +139,81 @@ def main() -> None:
         seed=args.seed,
     )
     print(
-        f"Running run_improvement_loop "
-        f"(steps={loop_config.steps}, population_size={loop_config.population_size}, "
-        f"noise_scale={loop_config.noise_scale}, min_noise_scale={loop_config.min_noise_scale}, "
-        f"decay={loop_config.decay}, seed={loop_config.seed}):"
+        f"Running even/odd soft search "
+        f"(steps={eo_loop_config.steps}, population_size={eo_loop_config.population_size}, "
+        f"noise_scale={eo_loop_config.noise_scale}, decay={eo_loop_config.decay}, seed={eo_loop_config.seed}):"
     )
-    outcome = run_improvement_loop(
-        initial_weights=weights,
-        eval_fn=evaluate_even_odd_result,
-        config=loop_config,
+    eo_best, eo_best_soft, eo_best_hard = run_with_soft_search(
+        eo_weights,
+        soft_eval_fn=evaluate_even_odd_soft,
+        hard_eval_fn=evaluate_even_odd,
+        loop_config=eo_loop_config,
     )
-    improved_weights = outcome.best_weights
-    final_accuracy = outcome.best_result.score
-
-    print("Progress (every 10 steps):")
-    for record in outcome.history:
-        if record.step % 10 == 0:
-            print(
-                f"  Step {record.step:>2}/{loop_config.steps} | "
-                f"accuracy={record.best_score:.2f} | improved={record.improved}"
-            )
-
     print(
-        f"Final accuracy (0-19): {final_accuracy:.2f} "
-        f"({int(round(final_accuracy * 20))}/20)"
+        f"Final   | soft={eo_best_soft.score:.6f} | "
+        f"hard_acc={eo_best_hard:.2f} ({int(round(eo_best_hard * 20))}/20)"
     )
-    print("Last 5 steps:")
-    for record in outcome.history[-5:]:
-        print(
-            f"  Step {record.step:>2}/{loop_config.steps} | "
-            f"score={record.best_score:.2f} | improved={record.improved}"
-        )
 
-    weights_path, meta_path = save_minibot(
-        improved_weights,
+    eo_path, eo_meta_path = save_minibot(
+        eo_best,
         weights_path="minibots/even_odd.npy",
         task_name="even_odd",
-        accuracy=final_accuracy,
+        accuracy=eo_best_hard,
     )
-    print(f"Saved weights to {weights_path}")
-    print(f"Saved metadata to {meta_path}")
+    print(f"Saved weights to {eo_path}")
+    print(f"Saved metadata to {eo_meta_path}")
 
-    reloaded_weights = load_minibot_weights(weights_path)
-    reloaded_accuracy = evaluate_even_odd(reloaded_weights)
+    reloaded_eo = load_minibot_weights(eo_path)
+    reloaded_acc = evaluate_even_odd(reloaded_eo)
     print(
-        f"Reloaded accuracy (0-19): {reloaded_accuracy:.2f} "
-        f"({int(round(reloaded_accuracy * 20))}/20)"
+        f"Reloaded hard_acc (0-19): {reloaded_acc:.2f} "
+        f"({int(round(reloaded_acc * 20))}/20)"
     )
+
+    # --- Task 2: Greater Than 0.5 ---
+    print("\nSecond task (x > 0.5):")
+    gt_config = gt_half_config()
+    gt_config.validate()
+    gt_seed = args.seed + 10
+    gt_weights = generate_gt_half_weights(seed=gt_seed)
+    print(
+        f"GT-0.5 Model | {gt_config.input_dim}->{gt_config.hidden_dim}->{gt_config.output_dim} "
+        f"(params={count_parameters(gt_weights)}, seed={gt_seed})"
+    )
+    gt_init_soft = evaluate_gt_half_soft(gt_weights)
+    gt_init_hard = evaluate_gt_half(gt_weights)
+    print(
+        f"Initial | soft={gt_init_soft.score:.6f} | "
+        f"hard_acc={gt_init_hard:.2f} ({int(round(gt_init_hard * 20))}/20)"
+    )
+
+    gt_loop_config = ImprovementConfig(
+        steps=80,
+        population_size=16,
+        noise_scale=0.15,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=gt_seed,
+    )
+    gt_best, gt_best_soft, gt_best_hard = run_with_soft_search(
+        gt_weights,
+        soft_eval_fn=evaluate_gt_half_soft,
+        hard_eval_fn=evaluate_gt_half,
+        loop_config=gt_loop_config,
+    )
+    print(
+        f"Final   | soft={gt_best_soft.score:.6f} | "
+        f"hard_acc={gt_best_hard:.2f} ({int(round(gt_best_hard * 20))}/20)"
+    )
+
+    gt_path, gt_meta_path = save_minibot(
+        gt_best,
+        weights_path="minibots/second_task.npy",
+        task_name="gt_half",
+        accuracy=gt_best_hard,
+    )
+    print(f"Saved weights to {gt_path}")
+    print(f"Saved metadata to {gt_meta_path}")
 
     run_merge_demo(seed_a=args.seed + 1, seed_b=args.seed + 2)
 
