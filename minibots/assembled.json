@@ -1,0 +1,14 @@
+{
+  "bots": {
+    "controller": "minibots/controller.npy",
+    "even_odd": "minibots/even_odd.npy",
+    "gt_half": "minibots/gt_half_same.npy"
+  },
+  "threshold": 5.0,
+  "combination": "mix_weight * even_odd + (1 - mix_weight) * gt_half",
+  "date": "2026-12-29T18:17:19.230300+00:00",
+  "controller_accuracy": 1.0,
+  "even_odd_accuracy": 1.0,
+  "gt_half_accuracy": 1.0,
+  "assembled_accuracy": 1.0
+}

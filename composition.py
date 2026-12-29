@@ -8,7 +8,13 @@ from pathlib import Path
 
 import numpy as np
 
-from model import WeightDict, feature_even_odd, feature_gt_half, forward_sigmoid
+from model import (
+    WeightDict,
+    feature_controller,
+    feature_even_odd,
+    feature_gt_half,
+    forward_sigmoid,
+)
 
 ROUTE_THRESHOLD = 5.0
 
@@ -164,5 +170,93 @@ def save_composition_metadata(
         metadata["composed_accuracy"] = float(accuracy)
     if hybrid_summary is not None:
         metadata["hybrid_layer1"] = hybrid_summary
+    out_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    return out_path
+
+
+def assemble(
+    weights_controller: WeightDict,
+    weights_even: WeightDict,
+    weights_gt: WeightDict,
+    x: float,
+    threshold: float = ROUTE_THRESHOLD,
+) -> tuple[float, str]:
+    """Run controller to dynamically blend even_odd and gt_half outputs.
+
+    Returns (weighted_output, preferred_bot_name).
+    """
+    ctrl_inp = feature_controller(float(x), threshold=threshold)
+    mix_weight = float(forward_sigmoid(weights_controller, ctrl_inp).ravel()[0])
+
+    even_inp = feature_even_odd(float(x))
+    out_even = float(forward_sigmoid(weights_even, even_inp).ravel()[0])
+
+    if weights_gt["W1"].shape[0] == 2:
+        gt_inp = feature_gt_half(float(x))
+    else:
+        gt_inp = np.array([[float(x)]], dtype=np.float64)
+    out_gt = float(forward_sigmoid(weights_gt, gt_inp).ravel()[0])
+
+    blended = mix_weight * out_even + (1.0 - mix_weight) * out_gt
+    preferred = "even_odd" if mix_weight >= 0.5 else "gt_half"
+    return float(blended), preferred
+
+
+def evaluate_assembled(
+    weights_controller: WeightDict,
+    weights_even: WeightDict,
+    weights_gt: WeightDict,
+    threshold: float = ROUTE_THRESHOLD,
+) -> float:
+    """Evaluate the 3-bot assembled system on the 20 balanced mixed test points."""
+    xs, targets = make_composed_test_cases(threshold=threshold)
+    predictions = np.array(
+        [
+            int(
+                assemble(
+                    weights_controller,
+                    weights_even,
+                    weights_gt,
+                    float(x),
+                    threshold=threshold,
+                )[0]
+                >= 0.5
+            )
+            for x in xs
+        ],
+        dtype=int,
+    )
+    return float(np.mean(predictions == targets))
+
+
+def save_assembly_metadata(
+    path: str | Path = "minibots/assembled.json",
+    threshold: float = ROUTE_THRESHOLD,
+    controller_accuracy: float | None = None,
+    assembled_accuracy: float | None = None,
+    even_odd_accuracy: float | None = None,
+    gt_half_accuracy: float | None = None,
+) -> Path:
+    """Save a short JSON summary of the three-bot dynamic assembly."""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    metadata: dict[str, object] = {
+        "bots": {
+            "controller": "minibots/controller.npy",
+            "even_odd": "minibots/even_odd.npy",
+            "gt_half": "minibots/gt_half_same.npy",
+        },
+        "threshold": float(threshold),
+        "combination": "mix_weight * even_odd + (1 - mix_weight) * gt_half",
+        "date": datetime.now(timezone.utc).isoformat(),
+    }
+    if controller_accuracy is not None:
+        metadata["controller_accuracy"] = float(controller_accuracy)
+    if even_odd_accuracy is not None:
+        metadata["even_odd_accuracy"] = float(even_odd_accuracy)
+    if gt_half_accuracy is not None:
+        metadata["gt_half_accuracy"] = float(gt_half_accuracy)
+    if assembled_accuracy is not None:
+        metadata["assembled_accuracy"] = float(assembled_accuracy)
     out_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     return out_path

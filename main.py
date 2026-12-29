@@ -8,13 +8,18 @@ import numpy as np
 
 from composition import (
     ROUTE_THRESHOLD,
+    assemble,
+    evaluate_assembled,
     evaluate_composed,
     evaluate_ensemble,
     route_with_info,
+    save_assembly_metadata,
     save_composition_metadata,
 )
 from evaluator import (
     EvalResult,
+    evaluate_controller,
+    evaluate_controller_soft,
     evaluate_even_odd,
     evaluate_even_odd_soft,
     evaluate_gt_half,
@@ -26,7 +31,9 @@ from model import WeightDict, count_parameters, forward_sigmoid
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from weight_generator import (
+    controller_config,
     even_odd_config,
+    generate_controller_weights,
     generate_even_odd_weights,
     generate_gt_half_same_weights,
     generate_gt_half_weights,
@@ -300,6 +307,51 @@ def main() -> None:
     print(f"Saved weights to {gt_same_path}")
     print(f"Saved metadata to {gt_same_meta_path}")
 
+    # --- Task 3: Tiny controller (2 -> 2 -> 1, 9 params) ---
+    print("\nController task (prefer even_odd when abs(x) > threshold, 2->2->1):")
+    ctrl_cfg = controller_config()
+    ctrl_cfg.validate()
+    ctrl_seed = args.seed + 30
+    ctrl_weights = generate_controller_weights(seed=ctrl_seed)
+    print(
+        f"Controller Model | {ctrl_cfg.input_dim}->{ctrl_cfg.hidden_dim}->{ctrl_cfg.output_dim} "
+        f"(params={count_parameters(ctrl_weights)}, seed={ctrl_seed})"
+    )
+    ctrl_init_soft = evaluate_controller_soft(ctrl_weights, threshold=args.threshold)
+    ctrl_init_hard = evaluate_controller(ctrl_weights, threshold=args.threshold)
+    print(
+        f"Initial | soft={ctrl_init_soft.score:.6f} | "
+        f"hard_acc={ctrl_init_hard:.2f} ({int(round(ctrl_init_hard * 20))}/20)"
+    )
+
+    ctrl_loop_cfg = ImprovementConfig(
+        steps=100,
+        population_size=16,
+        noise_scale=0.15,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=ctrl_seed,
+    )
+    ctrl_best, ctrl_best_soft, ctrl_best_hard = run_with_soft_search(
+        ctrl_weights,
+        soft_eval_fn=lambda w: evaluate_controller_soft(w, threshold=args.threshold),
+        hard_eval_fn=lambda w: evaluate_controller(w, threshold=args.threshold),
+        loop_config=ctrl_loop_cfg,
+    )
+    print(
+        f"Final   | soft={ctrl_best_soft.score:.6f} | "
+        f"hard_acc={ctrl_best_hard:.2f} ({int(round(ctrl_best_hard * 20))}/20)"
+    )
+
+    ctrl_path, ctrl_meta_path = save_minibot(
+        ctrl_best,
+        weights_path="minibots/controller.npy",
+        task_name="controller",
+        accuracy=ctrl_best_hard,
+    )
+    print(f"Saved weights to {ctrl_path}")
+    print(f"Saved metadata to {ctrl_meta_path}")
+
     # --- Registry listing ---
     print("\nMinibot registry (minibots/):")
     for entry in list_bots():
@@ -314,6 +366,7 @@ def main() -> None:
     )
     loaded_eo = load_bot("even_odd")
     loaded_gt_same = load_bot("gt_half_same")
+    loaded_ctrl = load_bot("controller")
     for sample_x in (0.2, 0.5, 0.8, 6.0, 11.0, -8.0):
         chosen, output = route_with_info(
             loaded_eo,
@@ -333,6 +386,43 @@ def main() -> None:
         f"Composed accuracy (20 balanced points): {composed_acc:.2f} "
         f"({int(round(composed_acc * 20))}/20)"
     )
+
+    # --- Dynamic 3-bot assembly demo ---
+    print("\nDynamic assembly demo (controller blends even_odd and gt_half_same):")
+    sample_points = (-12.0, -6.0, -1.0, 0.2, 0.5, 0.8, 3.0, 6.0, 11.0, 16.0)
+    for sample_x in sample_points:
+        blended_out, preferred = assemble(
+            loaded_ctrl,
+            loaded_eo,
+            loaded_gt_same,
+            sample_x,
+            threshold=args.threshold,
+        )
+        pred = int(blended_out >= 0.5)
+        print(
+            f"  x={sample_x:>5.1f} -> prefer={preferred:<8} | "
+            f"output={blended_out:.4f} | pred={pred}"
+        )
+
+    assembled_acc = evaluate_assembled(
+        loaded_ctrl,
+        loaded_eo,
+        loaded_gt_same,
+        threshold=args.threshold,
+    )
+    print(
+        f"Assembled accuracy (20 balanced points): {assembled_acc:.2f} "
+        f"({int(round(assembled_acc * 20))}/20)"
+    )
+    assembled_meta = save_assembly_metadata(
+        path="minibots/assembled.json",
+        threshold=args.threshold,
+        controller_accuracy=ctrl_best_hard,
+        assembled_accuracy=assembled_acc,
+        even_odd_accuracy=eo_best_hard,
+        gt_half_accuracy=gt_same_best_hard,
+    )
+    print(f"Saved assembly metadata to {assembled_meta}")
 
     # --- Safe layer-wise merge (same 2->4->1 architecture) ---
     print("\nSafe layer-wise merge (even_odd + gt_half_same, layers W1, b1, alpha=0.5):")

@@ -62,3 +62,13 @@ def feature_gt_half(x: float | np.ndarray) -> np.ndarray:
     """Map scalar or 1D array inputs to 2D features [x, 0.0] for the 2->4->1 gt_half bot."""
     values = np.asarray(x, dtype=np.float64).ravel()
     return np.column_stack([values, np.zeros_like(values)])
+
+
+def feature_controller(
+    x: float | np.ndarray,
+    threshold: float = 5.0,
+) -> np.ndarray:
+    """Map scalar or 1D array inputs to 2D controller features: [abs(x) > threshold, x]."""
+    values = np.asarray(x, dtype=np.float64).ravel()
+    is_large = (np.abs(values) > threshold).astype(np.float64)
+    return np.column_stack([is_large, values])

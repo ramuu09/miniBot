@@ -104,3 +104,15 @@ def generate_gt_half_same_weights(seed: int = 20) -> WeightDict:
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)
 
+
+def controller_config() -> ModelConfig:
+    """Return the tiny 2 -> 2 -> 1 MLP config (9 params) for the routing controller."""
+    return ModelConfig(input_dim=2, hidden_dim=2, output_dim=1)
+
+
+def generate_controller_weights(seed: int = 30) -> WeightDict:
+    """Deterministically generate initial weights for the 2 -> 2 -> 1 controller MLP."""
+    cfg = controller_config()
+    rng = np.random.default_rng(seed)
+    return xavier_weights(cfg, rng=rng)
+

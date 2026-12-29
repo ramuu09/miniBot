@@ -6,7 +6,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from model import WeightDict, feature_even_odd, feature_gt_half, forward, forward_sigmoid
+from model import (
+    WeightDict,
+    feature_controller,
+    feature_even_odd,
+    feature_gt_half,
+    forward,
+    forward_sigmoid,
+)
 
 
 @dataclass(frozen=True)
@@ -104,6 +111,36 @@ def evaluate_gt_half_same_soft(weights: WeightDict) -> EvalResult:
     """Evaluate 2->4->1 'x > 0.5' using negative MSE on sigmoid outputs (higher is better)."""
     raw_inputs, targets = _gt_half_data()
     inputs = feature_gt_half(raw_inputs.ravel())
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def _controller_data(threshold: float = 5.0) -> tuple[np.ndarray, np.ndarray]:
+    """Balanced 20-point dataset: 10 small (prefer gt_half=0) and 10 large (prefer even_odd=1)."""
+    xs = np.array(
+        [
+            -4.0, -2.0, 0.0, 0.2, 0.5, 0.8, 1.0, 2.5, 4.0, 5.0,
+            -14.0, -11.0, -8.0, -6.0, 6.0, 7.0, 8.0, 10.0, 12.0, 15.0,
+        ],
+        dtype=np.float64,
+    )
+    inputs = feature_controller(xs, threshold=threshold)
+    targets = (np.abs(xs) > threshold).astype(np.float64)
+    return inputs, targets
+
+
+def evaluate_controller(weights: WeightDict, threshold: float = 5.0) -> float:
+    """Evaluate hard routing accuracy for the 2->2->1 controller minibot."""
+    inputs, targets = _controller_data(threshold=threshold)
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_controller_soft(weights: WeightDict, threshold: float = 5.0) -> EvalResult:
+    """Evaluate the 2->2->1 controller using negative MSE on sigmoid outputs."""
+    inputs, targets = _controller_data(threshold=threshold)
     probabilities = forward_sigmoid(weights, inputs).ravel()
     loss = mse_loss(probabilities, targets)
     return EvalResult(loss=loss, score=-loss)
