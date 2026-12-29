@@ -1,0 +1,46 @@
+"""Tiny MLP model definition for weight-space minibots (< 5,000 parameters)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict
+
+import numpy as np
+
+MAX_PARAMETERS = 5000
+WeightDict = Dict[str, np.ndarray]
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """Architecture dimensions for a tiny two-layer MLP minibot."""
+
+    input_dim: int = 8
+    hidden_dim: int = 32
+    output_dim: int = 2
+
+    def num_parameters(self) -> int:
+        return (
+            self.input_dim * self.hidden_dim
+            + self.hidden_dim
+            + self.hidden_dim * self.output_dim
+            + self.output_dim
+        )
+
+    def validate(self, max_parameters: int = MAX_PARAMETERS) -> None:
+        total = self.num_parameters()
+        if total >= max_parameters:
+            raise ValueError(
+                f"Model has {total} parameters; must be strictly under {max_parameters}."
+            )
+
+
+def count_parameters(weights: WeightDict) -> int:
+    """Return total number of scalar parameters across all weight arrays."""
+    return int(sum(arr.size for arr in weights.values()))
+
+
+def forward(weights: WeightDict, inputs: np.ndarray) -> np.ndarray:
+    """Run a forward pass through the two-layer tanh MLP."""
+    hidden = np.tanh(inputs @ weights["W1"] + weights["b1"])
+    return hidden @ weights["W2"] + weights["b2"]

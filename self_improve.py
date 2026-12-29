@@ -1,4 +1,4 @@
-"""Simple iterative self-improvement loop operating directly in weight space."""
+"""Iterative weight-space self-improvement loop for tiny minibots."""
 
 from __future__ import annotations
 
@@ -8,12 +8,13 @@ from typing import Callable, List
 import numpy as np
 
 from evaluator import EvalResult
-from weight_writer import WeightDict, clone_weights, perturb_weights
+from model import WeightDict
+from weight_generator import perturb_weights
 
 
 @dataclass(frozen=True)
 class ImprovementConfig:
-    """Configuration for random-search / hill-climbing in weight space."""
+    """Hyperparameters for hill-climbing search in weight space."""
 
     steps: int = 100
     population_size: int = 12
@@ -25,7 +26,7 @@ class ImprovementConfig:
 
 @dataclass(frozen=True)
 class StepRecord:
-    """Summary of a single self-improvement iteration."""
+    """Per-step tracking record for the improvement loop."""
 
     step: int
     best_loss: float
@@ -36,7 +37,7 @@ class StepRecord:
 
 @dataclass(frozen=True)
 class ImprovementResult:
-    """Final output returned after running the self-improvement loop."""
+    """Final weights and search history from self-improvement."""
 
     best_weights: WeightDict
     best_result: EvalResult
@@ -48,11 +49,11 @@ def run_improvement_loop(
     eval_fn: Callable[[WeightDict], EvalResult],
     config: ImprovementConfig | None = None,
 ) -> ImprovementResult:
-    """Iteratively propose perturbed weights and retain improvements."""
+    """Propose perturbed candidate weights and keep improvements."""
     cfg = config if config is not None else ImprovementConfig()
     rng = np.random.default_rng(cfg.seed)
 
-    best_weights = clone_weights(initial_weights)
+    best_weights = {name: arr.copy() for name, arr in initial_weights.items()}
     best_result = eval_fn(best_weights)
     noise_scale = cfg.noise_scale
     history: List[StepRecord] = []

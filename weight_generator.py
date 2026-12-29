@@ -1,0 +1,69 @@
+"""Functions that generate initial minibot weights as NumPy arrays."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from model import MAX_PARAMETERS, ModelConfig, WeightDict, count_parameters
+
+
+def xavier_weights(
+    config: ModelConfig,
+    rng: np.random.Generator | None = None,
+) -> WeightDict:
+    """Generate Xavier-scaled initial weights for a tiny MLP."""
+    config.validate(MAX_PARAMETERS)
+    gen = rng if rng is not None else np.random.default_rng()
+    s1 = np.sqrt(2.0 / (config.input_dim + config.hidden_dim))
+    s2 = np.sqrt(2.0 / (config.hidden_dim + config.output_dim))
+    return {
+        "W1": gen.normal(0.0, s1, size=(config.input_dim, config.hidden_dim)),
+        "b1": np.zeros(config.hidden_dim, dtype=np.float64),
+        "W2": gen.normal(0.0, s2, size=(config.hidden_dim, config.output_dim)),
+        "b2": np.zeros(config.output_dim, dtype=np.float64),
+    }
+
+
+def normal_weights(
+    config: ModelConfig,
+    std: float = 0.2,
+    rng: np.random.Generator | None = None,
+) -> WeightDict:
+    """Generate Gaussian initial weights with a fixed standard deviation."""
+    config.validate(MAX_PARAMETERS)
+    gen = rng if rng is not None else np.random.default_rng()
+    return {
+        "W1": gen.normal(0.0, std, size=(config.input_dim, config.hidden_dim)),
+        "b1": np.zeros(config.hidden_dim, dtype=np.float64),
+        "W2": gen.normal(0.0, std, size=(config.hidden_dim, config.output_dim)),
+        "b2": np.zeros(config.output_dim, dtype=np.float64),
+    }
+
+
+def zeros_weights(config: ModelConfig) -> WeightDict:
+    """Generate zero-initialized weights (useful as a neutral baseline)."""
+    config.validate(MAX_PARAMETERS)
+    return {
+        "W1": np.zeros((config.input_dim, config.hidden_dim), dtype=np.float64),
+        "b1": np.zeros(config.hidden_dim, dtype=np.float64),
+        "W2": np.zeros((config.hidden_dim, config.output_dim), dtype=np.float64),
+        "b2": np.zeros(config.output_dim, dtype=np.float64),
+    }
+
+
+def perturb_weights(
+    weights: WeightDict,
+    noise_scale: float,
+    rng: np.random.Generator | None = None,
+) -> WeightDict:
+    """Return a mutated copy of weights with additive Gaussian noise."""
+    total = count_parameters(weights)
+    if total >= MAX_PARAMETERS:
+        raise ValueError(
+            f"Weights have {total} parameters; must be strictly under {MAX_PARAMETERS}."
+        )
+    gen = rng if rng is not None else np.random.default_rng()
+    return {
+        name: arr + gen.normal(0.0, noise_scale, size=arr.shape)
+        for name, arr in weights.items()
+    }
