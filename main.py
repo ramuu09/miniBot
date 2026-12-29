@@ -47,7 +47,8 @@ from model import (
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
-from tts_swarm import run_tts_demo, train_tts_swarm
+from tts_audio import save_wav, sequence_to_audio
+from tts_swarm import compose_tts, run_tts_demo, train_tts_swarm
 from weight_generator import (
     controller_config,
     even_odd_config,
@@ -827,6 +828,18 @@ def main() -> None:
     pitch_bot = load_bot("pitch")
     print("TTS composer demo:")
     run_tts_demo(("hello", "bot", "swarm"), char_bot=char_bot, dur_bot=dur_bot, pitch_bot=pitch_bot)
+
+    sample_rate = 8000
+    print("TTS audio output:")
+    for word in ("hello", "bot"):
+        seq = compose_tts(word, char_bot, dur_bot, pitch_bot)
+        audio = sequence_to_audio(seq, sample_rate=sample_rate)
+        wav_path = save_wav(audio, f"minibots/{word}.wav", sample_rate=sample_rate)
+        duration_sec = len(audio) / float(sample_rate)
+        print(
+            f"  Saved {wav_path} | length={duration_sec:.3f}s "
+            f"({len(audio)} samples @ {sample_rate} Hz)"
+        )
 
     print("\nRefreshed minibot registry (after TTS swarm):")
     for entry in list_bots():
