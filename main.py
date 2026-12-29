@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 
+import numpy as np
+
 from composition import (
     ROUTE_THRESHOLD,
     evaluate_composed,
@@ -17,7 +19,8 @@ from evaluator import (
     evaluate_gt_half,
     evaluate_gt_half_soft,
 )
-from model import WeightDict, count_parameters
+from model import WeightDict, count_parameters, forward_sigmoid
+from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from weight_generator import (
     even_odd_config,
@@ -25,7 +28,12 @@ from weight_generator import (
     generate_gt_half_weights,
     gt_half_config,
 )
-from weight_writer import load_minibot_weights, merge_minibots, save_minibot
+from weight_writer import (
+    load_minibot_weights,
+    merge_minibots,
+    merge_selected_layers,
+    save_minibot,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -242,12 +250,20 @@ def main() -> None:
     print(f"Saved weights to {gt_path}")
     print(f"Saved metadata to {gt_meta_path}")
 
+    # --- Registry listing ---
+    print("\nMinibot registry (minibots/):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
+
     # --- Composition demo ---
     print(
         f"\nComposition demo (load saved bots & route with threshold abs(x) > {args.threshold:g}):"
     )
-    loaded_eo = load_minibot_weights(eo_path)
-    loaded_gt = load_minibot_weights(gt_path)
+    loaded_eo = load_bot("even_odd")
+    loaded_gt = load_bot("gt_half")
     for sample_x in (0.2, 0.5, 0.8, 6.0, 11.0, -8.0):
         chosen, output = route_with_info(
             loaded_eo,
@@ -267,12 +283,49 @@ def main() -> None:
         f"Composed accuracy (20 balanced points): {composed_acc:.2f} "
         f"({int(round(composed_acc * 20))}/20)"
     )
+
+    # --- Targeted layer-1 merge demo (W1, b1) ---
+    print("\nLayer-wise merge demo (blend W1, b1 of even_odd with gt_half, alpha=0.5):")
+    hybrid = merge_selected_layers(loaded_eo, loaded_gt, ("W1", "b1"), alpha=0.5)
+    hybrid_eo_acc = evaluate_even_odd(hybrid)
+
+    gt_xs = np.linspace(0.0, 1.0, 20, dtype=np.float64)
+    gt_targets = (gt_xs > 0.5).astype(int)
+    gt_inputs = np.column_stack([gt_xs, np.zeros_like(gt_xs)])
+    gt_probs = forward_sigmoid(hybrid, gt_inputs).ravel()
+    hybrid_gt_acc = float(np.mean((gt_probs >= 0.5).astype(int) == gt_targets))
+
+    print(
+        f"  Hybrid on even_odd: {hybrid_eo_acc:.2f} ({int(round(hybrid_eo_acc * 20))}/20)"
+    )
+    print(
+        f"  Hybrid on gt_half : {hybrid_gt_acc:.2f} ({int(round(hybrid_gt_acc * 20))}/20)"
+    )
+
+    hybrid_path, hybrid_meta_path = save_minibot(
+        hybrid,
+        weights_path="minibots/hybrid_layer1.npy",
+        task_name="hybrid_layer1",
+        accuracy=0.5 * (hybrid_eo_acc + hybrid_gt_acc),
+    )
+    print(f"  Saved hybrid weights to {hybrid_path}")
+    print(f"  Saved hybrid metadata to {hybrid_meta_path}")
+
+    hybrid_summary = {
+        "weights_path": str(hybrid_path),
+        "merged_layers": ["W1", "b1"],
+        "alpha": 0.5,
+        "even_odd_accuracy": float(hybrid_eo_acc),
+        "gt_half_accuracy": float(hybrid_gt_acc),
+    }
+
     composed_meta = save_composition_metadata(
         path="minibots/composed.json",
         threshold=args.threshold,
         accuracy=composed_acc,
         even_odd_accuracy=eo_best_hard,
         gt_half_accuracy=gt_best_hard,
+        hybrid_summary=hybrid_summary,
     )
     print(f"Saved composition metadata to {composed_meta}")
 

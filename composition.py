@@ -105,6 +105,7 @@ def save_composition_metadata(
     accuracy: float | None = None,
     even_odd_accuracy: float | None = None,
     gt_half_accuracy: float | None = None,
+    hybrid_summary: dict[str, object] | None = None,
 ) -> Path:
     """Save a small JSON file describing the two-bot composition and routing rule."""
     out_path = Path(path)
@@ -124,5 +125,7 @@ def save_composition_metadata(
         metadata["gt_half_accuracy"] = float(gt_half_accuracy)
     if accuracy is not None:
         metadata["composed_accuracy"] = float(accuracy)
+    if hybrid_summary is not None:
+        metadata["hybrid_layer1"] = hybrid_summary
     out_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     return out_path

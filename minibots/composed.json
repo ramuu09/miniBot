@@ -5,8 +5,18 @@
   },
   "routing_rule": "if abs(x) > 5 use even_odd else use gt_half",
   "threshold": 5.0,
-  "date": "2026-12-29T18:11:04.792488+00:00",
+  "date": "2026-12-29T18:12:50.785657+00:00",
   "even_odd_accuracy": 1.0,
   "gt_half_accuracy": 1.0,
-  "composed_accuracy": 1.0
+  "composed_accuracy": 1.0,
+  "hybrid_layer1": {
+    "weights_path": "minibots/hybrid_layer1.npy",
+    "merged_layers": [
+      "W1",
+      "b1"
+    ],
+    "alpha": 0.5,
+    "even_odd_accuracy": 0.5,
+    "gt_half_accuracy": 0.5
+  }
 }

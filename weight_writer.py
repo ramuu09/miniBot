@@ -79,6 +79,40 @@ def average_weights(weights_a: WeightDict, weights_b: WeightDict) -> WeightDict:
     }
 
 
+def merge_selected_layers(
+    weights_a: WeightDict,
+    weights_b: WeightDict,
+    layer_keys: tuple[str, ...] | list[str] | set[str],
+    alpha: float = 0.5,
+) -> WeightDict:
+    """Blend only the listed layers from weights_a/weights_b and copy the rest from weights_a.
+
+    If a selected layer has a shape mismatch (for example, W1 of shape (2, 4) vs (1, 4)),
+    the overlapping slice is blended and the remaining entries stay from weights_a.
+    """
+    selected = set(layer_keys)
+    merged: WeightDict = {}
+    for name, arr_a in weights_a.items():
+        if name not in selected or name not in weights_b:
+            merged[name] = arr_a.copy()
+            continue
+
+        arr_b = weights_b[name]
+        if arr_a.shape == arr_b.shape:
+            merged[name] = (1.0 - alpha) * arr_a + alpha * arr_b
+        elif arr_a.ndim == arr_b.ndim:
+            result = arr_a.copy()
+            slices = tuple(slice(0, min(sa, sb)) for sa, sb in zip(arr_a.shape, arr_b.shape))
+            result[slices] = (1.0 - alpha) * arr_a[slices] + alpha * arr_b[slices]
+            merged[name] = result
+        else:
+            raise ValueError(
+                f"Cannot merge layer '{name}' with incompatible ranks: "
+                f"{arr_a.shape} vs {arr_b.shape}."
+            )
+    return merged
+
+
 def save_weights(weights: WeightDict, path: str | Path) -> Path:
     """Save weights to a compressed NumPy archive (.npz)."""
     output_path = Path(path)
