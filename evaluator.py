@@ -45,3 +45,14 @@ def make_default_task(
     proj = gen.normal(0.0, 1.0, size=(input_dim, output_dim))
     targets = np.sin(inputs @ proj) + 0.25 * np.cos(inputs[:, :output_dim])
     return inputs, targets
+
+
+def evaluate_even_odd(weights: WeightDict) -> float:
+    """Evaluate even/odd accuracy on numbers 0..19 (0=even, 1=odd)."""
+    numbers = np.arange(20, dtype=np.float64)
+    inputs = numbers.reshape(-1, 1)
+    targets = (np.arange(20) % 2).astype(int)
+    raw_outputs = forward(weights, inputs).ravel()
+    predictions = (raw_outputs >= 0.5).astype(int)
+    return float(np.mean(predictions == targets))
+

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 
+from evaluator import evaluate_even_odd
 from model import count_parameters
 from weight_generator import even_odd_config, generate_even_odd_weights
 
@@ -35,6 +36,9 @@ def main() -> None:
     print("Initial weight shapes:")
     for name, array in weights.items():
         print(f"  {name}: {array.shape} (dtype={array.dtype})")
+
+    accuracy = evaluate_even_odd(weights)
+    print(f"Even/Odd accuracy (0-19): {accuracy:.2f} ({int(round(accuracy * 20))}/20)")
 
 
 if __name__ == "__main__":
