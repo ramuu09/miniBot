@@ -72,3 +72,11 @@ def feature_controller(
     values = np.asarray(x, dtype=np.float64).ravel()
     is_large = (np.abs(values) > threshold).astype(np.float64)
     return np.column_stack([is_large, values])
+
+
+def feature_xor(pairs: np.ndarray) -> np.ndarray:
+    """Map 2-column XOR input pairs (x1, x2) to 3D features: [x1, x2, x1 * x2]."""
+    arr = np.asarray(pairs, dtype=np.float64).reshape(-1, 2)
+    x1 = arr[:, 0]
+    x2 = arr[:, 1]
+    return np.column_stack([x1, x2, x1 * x2])

@@ -5,7 +5,7 @@
   },
   "routing_rule": "if abs(x) > 5 use even_odd else use gt_half",
   "threshold": 5.0,
-  "date": "2026-12-29T18:19:43.935950+00:00",
+  "date": "2026-12-29T18:24:01.588407+00:00",
   "even_odd_accuracy": 1.0,
   "gt_half_accuracy": 1.0,
   "composed_accuracy": 1.0,

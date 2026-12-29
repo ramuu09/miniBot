@@ -26,8 +26,10 @@ from evaluator import (
     evaluate_gt_half_same,
     evaluate_gt_half_same_soft,
     evaluate_gt_half_soft,
+    evaluate_xor,
+    evaluate_xor_soft,
 )
-from model import WeightDict, count_parameters, forward_sigmoid
+from model import WeightDict, count_parameters, feature_xor, forward_sigmoid
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
@@ -38,8 +40,10 @@ from weight_generator import (
     generate_even_odd_weights,
     generate_gt_half_same_weights,
     generate_gt_half_weights,
+    generate_xor_weights,
     gt_half_config,
     gt_half_same_config,
+    xor_config,
 )
 from weight_writer import (
     load_minibot_weights,
@@ -495,6 +499,70 @@ def main() -> None:
     print("  Saved metadata to minibots/abs_gt_2.json")
 
     print("\nRefreshed minibot registry (minibots/):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
+
+    # --- Task 4: Harder 2-input XOR specialist (3 -> 4 -> 1, 21 params) ---
+    print("\nXOR task (2-input XOR with [x1, x2, x1*x2] features, 3->4->1):")
+    xor_cfg = xor_config()
+    xor_cfg.validate()
+    xor_seed = args.seed + 50
+    xor_weights = generate_xor_weights(seed=xor_seed)
+    print(
+        f"XOR Model | {xor_cfg.input_dim}->{xor_cfg.hidden_dim}->{xor_cfg.output_dim} "
+        f"(params={count_parameters(xor_weights)}, seed={xor_seed})"
+    )
+    xor_init_soft = evaluate_xor_soft(xor_weights)
+    xor_init_hard = evaluate_xor(xor_weights)
+    print(
+        f"Initial | soft={xor_init_soft.score:.6f} | "
+        f"hard_acc={xor_init_hard:.2f} ({int(round(xor_init_hard * 4))}/4)"
+    )
+
+    xor_loop_cfg = ImprovementConfig(
+        steps=150,
+        population_size=20,
+        noise_scale=0.1,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=xor_seed,
+    )
+    xor_best, xor_best_soft, xor_best_hard = run_with_soft_search(
+        xor_weights,
+        soft_eval_fn=evaluate_xor_soft,
+        hard_eval_fn=evaluate_xor,
+        loop_config=xor_loop_cfg,
+        early_stop_hard_threshold=1.0,
+        early_stop_patience=1,
+    )
+    print(
+        f"Final   | soft={xor_best_soft.score:.6f} | "
+        f"hard_acc={xor_best_hard:.2f} ({int(round(xor_best_hard * 4))}/4)"
+    )
+
+    xor_path, xor_meta_path = save_minibot(
+        xor_best,
+        weights_path="minibots/xor.npy",
+        task_name="xor",
+        accuracy=xor_best_hard,
+    )
+    print(f"Saved weights to {xor_path}")
+    print(f"Saved metadata to {xor_meta_path}")
+
+    print("XOR predictions:")
+    xor_pairs = np.array([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]], dtype=np.float64)
+    xor_targets = [0, 1, 1, 0]
+    xor_probs = forward_sigmoid(xor_best, feature_xor(xor_pairs)).ravel()
+    for (x1, x2), prob, target in zip(xor_pairs, xor_probs, xor_targets):
+        pred = int(prob >= 0.5)
+        print(
+            f"  ({int(x1)}, {int(x2)}) -> sigmoid={prob:.4f} | pred={pred} | target={target}"
+        )
+
+    print("\nRefreshed minibot registry (after XOR):")
     for entry in list_bots():
         print(
             f"  - {entry['name']:<16} | task={entry['task']:<16} | "

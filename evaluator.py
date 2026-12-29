@@ -11,6 +11,7 @@ from model import (
     feature_controller,
     feature_even_odd,
     feature_gt_half,
+    feature_xor,
     forward,
     forward_sigmoid,
 )
@@ -141,6 +142,33 @@ def evaluate_controller(weights: WeightDict, threshold: float = 5.0) -> float:
 def evaluate_controller_soft(weights: WeightDict, threshold: float = 5.0) -> EvalResult:
     """Evaluate the 2->2->1 controller using negative MSE on sigmoid outputs."""
     inputs, targets = _controller_data(threshold=threshold)
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def _xor_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Classic 2-input XOR truth table with [x1, x2, x1*x2] features."""
+    pairs = np.array(
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]],
+        dtype=np.float64,
+    )
+    inputs = feature_xor(pairs)
+    targets = np.array([0.0, 1.0, 1.0, 0.0], dtype=np.float64)
+    return pairs, inputs, targets
+
+
+def evaluate_xor(weights: WeightDict) -> float:
+    """Evaluate hard accuracy on the 4 XOR truth-table cases using sigmoid output."""
+    _, inputs, targets = _xor_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_xor_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate 2-input XOR using negative MSE on sigmoid outputs (higher is better)."""
+    _, inputs, targets = _xor_data()
     probabilities = forward_sigmoid(weights, inputs).ravel()
     loss = mse_loss(probabilities, targets)
     return EvalResult(loss=loss, score=-loss)

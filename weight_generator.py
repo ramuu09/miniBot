@@ -116,3 +116,15 @@ def generate_controller_weights(seed: int = 30) -> WeightDict:
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)
 
+
+def xor_config() -> ModelConfig:
+    """Return the tiny 3 -> 4 -> 1 MLP config (21 params) for 2-input XOR."""
+    return ModelConfig(input_dim=3, hidden_dim=4, output_dim=1)
+
+
+def generate_xor_weights(seed: int = 50) -> WeightDict:
+    """Deterministically generate initial weights for the 3 -> 4 -> 1 XOR MLP."""
+    cfg = xor_config()
+    rng = np.random.default_rng(seed)
+    return xavier_weights(cfg, rng=rng)
+

@@ -6,7 +6,7 @@
   },
   "threshold": 5.0,
   "combination": "mix_weight * even_odd + (1 - mix_weight) * gt_half",
-  "date": "2026-12-29T18:19:43.933323+00:00",
+  "date": "2026-12-29T18:24:01.585370+00:00",
   "controller_accuracy": 1.0,
   "even_odd_accuracy": 1.0,
   "gt_half_accuracy": 1.0,
