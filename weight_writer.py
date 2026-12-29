@@ -50,9 +50,32 @@ def blend_weights(base: WeightDict, candidate: WeightDict, alpha: float) -> Weig
     """Linearly interpolate between two weight dictionaries."""
     if base.keys() != candidate.keys():
         raise ValueError("Weight dictionaries must have matching keys.")
+    blended: WeightDict = {}
+    for name in base:
+        if base[name].shape != candidate[name].shape:
+            raise ValueError(
+                f"Shape mismatch for '{name}': {base[name].shape} vs {candidate[name].shape}."
+            )
+        blended[name] = (1.0 - alpha) * base[name] + alpha * candidate[name]
+    return blended
+
+
+def merge_minibots(
+    weights_a: WeightDict,
+    weights_b: WeightDict,
+    alpha: float = 0.5,
+) -> WeightDict:
+    """Merge two minibot weight dictionaries by linear interpolation."""
+    return blend_weights(weights_a, weights_b, alpha)
+
+
+def average_weights(weights_a: WeightDict, weights_b: WeightDict) -> WeightDict:
+    """Return the element-wise average of two weight dictionaries (same keys required)."""
+    if weights_a.keys() != weights_b.keys():
+        raise ValueError("Weight dictionaries must have matching keys.")
     return {
-        name: (1.0 - alpha) * base[name] + alpha * candidate[name]
-        for name in base
+        name: 0.5 * (weights_a[name] + weights_b[name])
+        for name in weights_a
     }
 
 
