@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import argparse
 
+from composition import (
+    evaluate_composed,
+    route_by_input,
+    save_composition_metadata,
+    select_bot,
+)
 from evaluator import (
     EvalResult,
     evaluate_even_odd,
@@ -214,6 +220,27 @@ def main() -> None:
     )
     print(f"Saved weights to {gt_path}")
     print(f"Saved metadata to {gt_meta_path}")
+
+    # --- Composition demo ---
+    print("\nComposition demo (load saved bots & route by input):")
+    loaded_eo = load_minibot_weights(eo_path)
+    loaded_gt = load_minibot_weights(gt_path)
+    for sample_x in (0.2, 0.5, 0.8, 12.0, 15.0, -14.0):
+        chosen = select_bot(sample_x)
+        output = route_by_input(loaded_eo, loaded_gt, sample_x)
+        pred = int(output >= 0.5)
+        print(f"  x={sample_x:>5.1f} -> bot={chosen:<8} | sigmoid={output:.4f} | pred={pred}")
+
+    composed_acc = evaluate_composed(loaded_eo, loaded_gt)
+    print(
+        f"Composed accuracy (20 mixed points): {composed_acc:.2f} "
+        f"({int(round(composed_acc * 20))}/20)"
+    )
+    composed_meta = save_composition_metadata(
+        path="minibots/composed.json",
+        accuracy=composed_acc,
+    )
+    print(f"Saved composition metadata to {composed_meta}")
 
     run_merge_demo(seed_a=args.seed + 1, seed_b=args.seed + 2)
 
