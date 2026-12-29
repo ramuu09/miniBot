@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 
 from composition import (
+    ROUTE_THRESHOLD,
     evaluate_composed,
-    route_by_input,
+    route_with_info,
     save_composition_metadata,
-    select_bot,
 )
 from evaluator import (
     EvalResult,
@@ -38,6 +38,12 @@ def parse_args() -> argparse.Namespace:
         default=0,
         help="Fixed seed for deterministic weight generation and improvement.",
     )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=ROUTE_THRESHOLD,
+        help="Routing threshold for composition (abs(x) > threshold -> even_odd).",
+    )
     return parser.parse_args()
 
 
@@ -46,9 +52,10 @@ def run_with_soft_search(
     soft_eval_fn,
     hard_eval_fn,
     loop_config: ImprovementConfig,
+    early_stop_hard_threshold: float | None = None,
+    early_stop_patience: int = 3,
 ) -> tuple[WeightDict, EvalResult, float]:
     """Run run_improvement_loop on a soft evaluator and print progress every 10 steps."""
-    # Track hard accuracy of the best soft-scoring weights seen so far.
     best_state = {"soft": float("-inf"), "hard": 0.0}
     hard_by_soft: dict[float, float] = {}
 
@@ -60,10 +67,16 @@ def run_with_soft_search(
         hard_by_soft[res.score] = best_state["hard"]
         return res
 
+    early_stop_fn = None
+    if early_stop_hard_threshold is not None:
+        early_stop_fn = lambda w: hard_eval_fn(w) >= early_stop_hard_threshold
+
     outcome = run_improvement_loop(
         initial_weights=weights,
         eval_fn=tracked_soft_eval,
         config=loop_config,
+        early_stop_fn=early_stop_fn,
+        early_stop_patience=early_stop_patience,
     )
 
     print("Progress (every 10 steps):")
@@ -71,11 +84,17 @@ def run_with_soft_search(
         if record.step % 10 == 0:
             hard_acc = hard_by_soft.get(record.best_score, best_state["hard"])
             print(
-                f"  Step {record.step:>2}/{loop_config.steps} | "
+                f"  Step {record.step:>3}/{loop_config.steps} | "
                 f"soft={record.best_score:.6f} | "
                 f"hard_acc={hard_acc:.2f} | "
                 f"improved={record.improved}"
             )
+
+    if len(outcome.history) < loop_config.steps:
+        print(
+            f"  Early-stopped at step {len(outcome.history)}/{loop_config.steps} "
+            f"(hard_acc >= {early_stop_hard_threshold:.2f} for {early_stop_patience} consecutive checks)."
+        )
 
     final_hard = hard_eval_fn(outcome.best_weights)
     return outcome.best_weights, outcome.best_result, final_hard
@@ -116,7 +135,7 @@ def run_merge_demo(seed_a: int = 1, seed_b: int = 2) -> None:
 def main() -> None:
     args = parse_args()
 
-    # --- Task 1: Even/Odd ---
+    # --- Task 1: Even/Odd (stronger budget + early stop) ---
     eo_config = even_odd_config()
     eo_config.validate()
     eo_weights = generate_even_odd_weights(seed=args.seed)
@@ -137,9 +156,9 @@ def main() -> None:
     )
 
     eo_loop_config = ImprovementConfig(
-        steps=80,
-        population_size=16,
-        noise_scale=0.15,
+        steps=200,
+        population_size=24,
+        noise_scale=0.12,
         min_noise_scale=0.01,
         decay=0.985,
         seed=args.seed,
@@ -154,10 +173,12 @@ def main() -> None:
         soft_eval_fn=evaluate_even_odd_soft,
         hard_eval_fn=evaluate_even_odd,
         loop_config=eo_loop_config,
+        early_stop_hard_threshold=0.90,
+        early_stop_patience=3,
     )
     print(
-        f"Final   | soft={eo_best_soft.score:.6f} | "
-        f"hard_acc={eo_best_hard:.2f} ({int(round(eo_best_hard * 20))}/20)"
+        f"Final even/odd hard accuracy (0-19): {eo_best_hard:.2f} "
+        f"({int(round(eo_best_hard * 20))}/20) | soft={eo_best_soft.score:.6f}"
     )
 
     eo_path, eo_meta_path = save_minibot(
@@ -222,23 +243,36 @@ def main() -> None:
     print(f"Saved metadata to {gt_meta_path}")
 
     # --- Composition demo ---
-    print("\nComposition demo (load saved bots & route by input):")
+    print(
+        f"\nComposition demo (load saved bots & route with threshold abs(x) > {args.threshold:g}):"
+    )
     loaded_eo = load_minibot_weights(eo_path)
     loaded_gt = load_minibot_weights(gt_path)
-    for sample_x in (0.2, 0.5, 0.8, 12.0, 15.0, -14.0):
-        chosen = select_bot(sample_x)
-        output = route_by_input(loaded_eo, loaded_gt, sample_x)
+    for sample_x in (0.2, 0.5, 0.8, 6.0, 11.0, -8.0):
+        chosen, output = route_with_info(
+            loaded_eo,
+            loaded_gt,
+            sample_x,
+            threshold=args.threshold,
+        )
         pred = int(output >= 0.5)
         print(f"  x={sample_x:>5.1f} -> bot={chosen:<8} | sigmoid={output:.4f} | pred={pred}")
 
-    composed_acc = evaluate_composed(loaded_eo, loaded_gt)
+    composed_acc = evaluate_composed(
+        loaded_eo,
+        loaded_gt,
+        threshold=args.threshold,
+    )
     print(
-        f"Composed accuracy (20 mixed points): {composed_acc:.2f} "
+        f"Composed accuracy (20 balanced points): {composed_acc:.2f} "
         f"({int(round(composed_acc * 20))}/20)"
     )
     composed_meta = save_composition_metadata(
         path="minibots/composed.json",
+        threshold=args.threshold,
         accuracy=composed_acc,
+        even_odd_accuracy=eo_best_hard,
+        gt_half_accuracy=gt_best_hard,
     )
     print(f"Saved composition metadata to {composed_meta}")
 

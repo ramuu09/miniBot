@@ -3,8 +3,10 @@
     "even_odd": "minibots/even_odd.npy",
     "gt_half": "minibots/second_task.npy"
   },
-  "routing_rule": "if abs(x) > 10 use even_odd else use gt_half",
-  "threshold": 10.0,
-  "date": "2026-12-29T18:08:23.485097+00:00",
+  "routing_rule": "if abs(x) > 5 use even_odd else use gt_half",
+  "threshold": 5.0,
+  "date": "2026-12-29T18:09:42.220109+00:00",
+  "even_odd_accuracy": 0.6,
+  "gt_half_accuracy": 1.0,
   "composed_accuracy": 0.75
 }

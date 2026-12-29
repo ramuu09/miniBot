@@ -10,12 +10,28 @@ import numpy as np
 
 from model import WeightDict, forward_sigmoid
 
-ROUTE_THRESHOLD = 10.0
+ROUTE_THRESHOLD = 5.0
 
 
 def select_bot(x: float, threshold: float = ROUTE_THRESHOLD) -> str:
     """Return the name of the specialist bot selected for input x."""
     return "even_odd" if abs(x) > threshold else "gt_half"
+
+
+def route_with_info(
+    weights_even_odd: WeightDict,
+    weights_gt_half: WeightDict,
+    x: float,
+    threshold: float = ROUTE_THRESHOLD,
+) -> tuple[str, float]:
+    """Return both the chosen bot name and its raw sigmoid output for input x."""
+    bot_name = select_bot(x, threshold=threshold)
+    inp = np.array([[float(x)]], dtype=np.float64)
+    if bot_name == "even_odd":
+        output = float(forward_sigmoid(weights_even_odd, inp).ravel()[0])
+    else:
+        output = float(forward_sigmoid(weights_gt_half, inp).ravel()[0])
+    return bot_name, output
 
 
 def route_by_input(
@@ -25,20 +41,21 @@ def route_by_input(
     threshold: float = ROUTE_THRESHOLD,
 ) -> float:
     """Route input x to either the even/odd or gt_half minibot and return its sigmoid output."""
-    inp = np.array([[float(x)]], dtype=np.float64)
-    if select_bot(x, threshold=threshold) == "even_odd":
-        return float(forward_sigmoid(weights_even_odd, inp).ravel()[0])
-    return float(forward_sigmoid(weights_gt_half, inp).ravel()[0])
+    _, output = route_with_info(weights_even_odd, weights_gt_half, x, threshold=threshold)
+    return output
 
 
-def make_composed_test_cases() -> tuple[np.ndarray, np.ndarray]:
-    """Build 20 mixed test points (10 for gt_half, 10 for even_odd)."""
-    gt_half_xs = np.linspace(0.0, 1.0, 10, dtype=np.float64)
-    even_odd_xs = np.arange(11, 21, dtype=np.float64)
-    xs = np.concatenate([gt_half_xs, even_odd_xs])
+def make_composed_test_cases(
+    threshold: float = ROUTE_THRESHOLD,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build 20 balanced mixed test points (10 small <= threshold, 10 large > threshold)."""
+    small_xs = np.linspace(0.0, 1.0, 10, dtype=np.float64)
+    start_large = int(np.floor(threshold)) + 1
+    large_xs = np.arange(start_large, start_large + 10, dtype=np.float64)
+    xs = np.concatenate([small_xs, large_xs])
     targets = np.array(
         [
-            int(round(x)) % 2 if abs(x) > ROUTE_THRESHOLD else int(x > 0.5)
+            int(round(x)) % 2 if abs(x) > threshold else int(x > 0.5)
             for x in xs
         ],
         dtype=int,
@@ -49,22 +66,44 @@ def make_composed_test_cases() -> tuple[np.ndarray, np.ndarray]:
 def evaluate_composed(
     weights_even_odd: WeightDict,
     weights_gt_half: WeightDict,
+    threshold: float = ROUTE_THRESHOLD,
 ) -> float:
-    """Run 20 mixed test points through route_by_input and return hard accuracy."""
-    xs, targets = make_composed_test_cases()
-    predictions = np.array(
-        [
-            int(route_by_input(weights_even_odd, weights_gt_half, float(x)) >= 0.5)
-            for x in xs
-        ],
-        dtype=int,
-    )
-    return float(np.mean(predictions == targets))
+    """Run 20 balanced test points through route_with_info, print per-bot accuracy, and return overall accuracy."""
+    xs, targets = make_composed_test_cases(threshold=threshold)
+    stats = {
+        "gt_half": {"correct": 0, "total": 0},
+        "even_odd": {"correct": 0, "total": 0},
+    }
+
+    total_correct = 0
+    for x, target in zip(xs, targets):
+        bot_name, output = route_with_info(
+            weights_even_odd,
+            weights_gt_half,
+            float(x),
+            threshold=threshold,
+        )
+        pred = int(output >= 0.5)
+        is_correct = int(pred == target)
+        stats[bot_name]["correct"] += is_correct
+        stats[bot_name]["total"] += 1
+        total_correct += is_correct
+
+    for bot_name in ("gt_half", "even_odd"):
+        c = stats[bot_name]["correct"]
+        t = stats[bot_name]["total"]
+        acc = (c / t) if t else 0.0
+        print(f"  Contribution [{bot_name:<8}]: {c}/{t} ({acc:.2f})")
+
+    return float(total_correct / len(xs))
 
 
 def save_composition_metadata(
     path: str | Path = "minibots/composed.json",
+    threshold: float = ROUTE_THRESHOLD,
     accuracy: float | None = None,
+    even_odd_accuracy: float | None = None,
+    gt_half_accuracy: float | None = None,
 ) -> Path:
     """Save a small JSON file describing the two-bot composition and routing rule."""
     out_path = Path(path)
@@ -74,10 +113,14 @@ def save_composition_metadata(
             "even_odd": "minibots/even_odd.npy",
             "gt_half": "minibots/second_task.npy",
         },
-        "routing_rule": f"if abs(x) > {ROUTE_THRESHOLD:g} use even_odd else use gt_half",
-        "threshold": ROUTE_THRESHOLD,
+        "routing_rule": f"if abs(x) > {threshold:g} use even_odd else use gt_half",
+        "threshold": float(threshold),
         "date": datetime.now(timezone.utc).isoformat(),
     }
+    if even_odd_accuracy is not None:
+        metadata["even_odd_accuracy"] = float(even_odd_accuracy)
+    if gt_half_accuracy is not None:
+        metadata["gt_half_accuracy"] = float(gt_half_accuracy)
     if accuracy is not None:
         metadata["composed_accuracy"] = float(accuracy)
     out_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

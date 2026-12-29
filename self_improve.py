@@ -48,6 +48,8 @@ def run_improvement_loop(
     initial_weights: WeightDict,
     eval_fn: Callable[[WeightDict], EvalResult],
     config: ImprovementConfig | None = None,
+    early_stop_fn: Callable[[WeightDict], bool] | None = None,
+    early_stop_patience: int = 3,
 ) -> ImprovementResult:
     """Propose perturbed candidate weights and keep improvements."""
     cfg = config if config is not None else ImprovementConfig()
@@ -57,6 +59,7 @@ def run_improvement_loop(
     best_result = eval_fn(best_weights)
     noise_scale = cfg.noise_scale
     history: List[StepRecord] = []
+    consecutive_hits = 0
 
     for step in range(1, cfg.steps + 1):
         improved = False
@@ -78,6 +81,14 @@ def run_improvement_loop(
             )
         )
         noise_scale = max(cfg.min_noise_scale, noise_scale * cfg.decay)
+
+        if early_stop_fn is not None:
+            if early_stop_fn(best_weights):
+                consecutive_hits += 1
+                if consecutive_hits >= early_stop_patience:
+                    break
+            else:
+                consecutive_hits = 0
 
     return ImprovementResult(
         best_weights=best_weights,
