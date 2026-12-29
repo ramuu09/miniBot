@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from model import WeightDict, forward_sigmoid
+from model import WeightDict, feature_even_odd, forward_sigmoid
 
 ROUTE_THRESHOLD = 5.0
 
@@ -26,10 +26,11 @@ def route_with_info(
 ) -> tuple[str, float]:
     """Return both the chosen bot name and its raw sigmoid output for input x."""
     bot_name = select_bot(x, threshold=threshold)
-    inp = np.array([[float(x)]], dtype=np.float64)
     if bot_name == "even_odd":
+        inp = feature_even_odd(float(x))
         output = float(forward_sigmoid(weights_even_odd, inp).ravel()[0])
     else:
+        inp = np.array([[float(x)]], dtype=np.float64)
         output = float(forward_sigmoid(weights_gt_half, inp).ravel()[0])
     return bot_name, output
 

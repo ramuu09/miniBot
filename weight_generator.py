@@ -70,12 +70,12 @@ def perturb_weights(
 
 
 def even_odd_config() -> ModelConfig:
-    """Return the tiny 1 -> 4 -> 1 MLP config for even/odd classification."""
-    return ModelConfig(input_dim=1, hidden_dim=4, output_dim=1)
+    """Return the tiny 2 -> 4 -> 1 MLP config (17 params) for even/odd classification."""
+    return ModelConfig(input_dim=2, hidden_dim=4, output_dim=1)
 
 
 def generate_even_odd_weights(seed: int = 0) -> WeightDict:
-    """Deterministically generate initial weights for the 1 -> 4 -> 1 even/odd MLP."""
+    """Deterministically generate initial weights for the 2 -> 4 -> 1 even/odd MLP."""
     cfg = even_odd_config()
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)

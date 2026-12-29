@@ -50,3 +50,9 @@ def forward_sigmoid(weights: WeightDict, inputs: np.ndarray) -> np.ndarray:
     """Run a forward pass and apply a numerically stable sigmoid to the output."""
     logits = np.clip(forward(weights, inputs), -500.0, 500.0)
     return 1.0 / (1.0 + np.exp(-logits))
+
+
+def feature_even_odd(x: float | np.ndarray) -> np.ndarray:
+    """Map scalar or 1D array inputs to 2D periodic features: [x % 2, sin(pi * x)]."""
+    values = np.asarray(x, dtype=np.float64).ravel()
+    return np.column_stack([values % 2.0, np.sin(np.pi * values)])
