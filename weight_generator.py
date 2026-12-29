@@ -152,3 +152,15 @@ def generate_plant_water_weights(seed: int = 70) -> WeightDict:
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)
 
+
+def needs_attention_config() -> ModelConfig:
+    """Return the tiny 3 -> 4 -> 1 MLP config (21 params) for 'needs attention'."""
+    return ModelConfig(input_dim=3, hidden_dim=4, output_dim=1)
+
+
+def generate_needs_attention_weights(seed: int = 80) -> WeightDict:
+    """Deterministically generate initial weights for the 3 -> 4 -> 1 needs-attention MLP."""
+    cfg = needs_attention_config()
+    rng = np.random.default_rng(seed)
+    return xavier_weights(cfg, rng=rng)
+

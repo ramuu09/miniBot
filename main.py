@@ -26,6 +26,8 @@ from evaluator import (
     evaluate_gt_half_same,
     evaluate_gt_half_same_soft,
     evaluate_gt_half_soft,
+    evaluate_needs_attention,
+    evaluate_needs_attention_soft,
     evaluate_plant_water,
     evaluate_plant_water_soft,
     evaluate_xor,
@@ -36,6 +38,7 @@ from evaluator import (
 from model import (
     WeightDict,
     count_parameters,
+    feature_needs_attention,
     feature_plant_water,
     feature_xor,
     feature_xor_raw,
@@ -51,11 +54,13 @@ from weight_generator import (
     generate_even_odd_weights,
     generate_gt_half_same_weights,
     generate_gt_half_weights,
+    generate_needs_attention_weights,
     generate_plant_water_weights,
     generate_xor_raw_weights,
     generate_xor_weights,
     gt_half_config,
     gt_half_same_config,
+    needs_attention_config,
     plant_water_config,
     xor_config,
     xor_raw_config,
@@ -717,6 +722,89 @@ def main() -> None:
         )
 
     print("\nRefreshed minibot registry (after plant_water):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
+
+    # --- Task 7: Realistic 'needs attention' specialist (3 -> 4 -> 1, 21 params) ---
+    print(
+        "\nNeeds-attention task ([activity_drop, time_since_check, value_deviation], 3->4->1):"
+    )
+    na_cfg = needs_attention_config()
+    na_cfg.validate()
+    na_seed = args.seed + 80
+    na_weights = generate_needs_attention_weights(seed=na_seed)
+    print(
+        f"Needs-Attention Model | {na_cfg.input_dim}->{na_cfg.hidden_dim}->{na_cfg.output_dim} "
+        f"(params={count_parameters(na_weights)}, seed={na_seed})"
+    )
+    na_init_soft = evaluate_needs_attention_soft(na_weights)
+    na_init_hard = evaluate_needs_attention(na_weights)
+    print(
+        f"Initial | soft={na_init_soft.score:.6f} | "
+        f"hard_acc={na_init_hard:.2f} ({int(round(na_init_hard * 30))}/30)"
+    )
+
+    na_loop_cfg = ImprovementConfig(
+        steps=250,
+        population_size=24,
+        noise_scale=0.09,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=na_seed,
+    )
+    na_best, na_best_soft, na_best_hard = run_with_soft_search(
+        na_weights,
+        soft_eval_fn=evaluate_needs_attention_soft,
+        hard_eval_fn=evaluate_needs_attention,
+        loop_config=na_loop_cfg,
+        early_stop_hard_threshold=0.90,
+        early_stop_patience=1,
+        print_every=50,
+    )
+    print(
+        f"Final   | soft={na_best_soft.score:.6f} | "
+        f"hard_acc={na_best_hard:.2f} ({int(round(na_best_hard * 30))}/30)"
+    )
+
+    na_path, na_meta_path = save_minibot(
+        na_best,
+        weights_path="minibots/needs_attention.npy",
+        task_name="needs_attention",
+        accuracy=na_best_hard,
+    )
+    print(f"Saved weights to {na_path}")
+    print(f"Saved metadata to {na_meta_path}")
+
+    print("Needs-attention predictions (6 example readings):")
+    sample_na = np.array(
+        [
+            [0.10, 0.15, 0.10],  # calm -> 0
+            [0.75, 0.65, 0.30],  # high drop + overdue check -> 1
+            [0.20, 0.25, 0.85],  # high deviation -> 1
+            [0.52, 0.30, 0.58],  # both moderately high -> 1
+            [0.35, 0.25, 0.20],  # normal -> 0
+            [0.65, 0.20, 0.30],  # high drop but recent check & low dev -> 0
+        ],
+        dtype=np.float64,
+    )
+    ad, tc, vd = sample_na[:, 0], sample_na[:, 1], sample_na[:, 2]
+    sample_na_labels = (
+        ((ad > 0.6) & (tc > 0.4))
+        | (vd > 0.75)
+        | ((ad > 0.45) & (vd > 0.5))
+    ).astype(int)
+    sample_na_probs = forward_sigmoid(na_best, feature_needs_attention(sample_na)).ravel()
+    for (a, t, d), prob, target in zip(sample_na, sample_na_probs, sample_na_labels):
+        pred = int(prob >= 0.5)
+        print(
+            f"  drop={a:.2f}, time={t:.2f}, dev={d:.2f} -> "
+            f"sigmoid={prob:.4f} | pred={pred} | target={target}"
+        )
+
+    print("\nRefreshed minibot registry (after needs_attention):")
     for entry in list_bots():
         print(
             f"  - {entry['name']:<16} | task={entry['task']:<16} | "

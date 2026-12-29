@@ -90,3 +90,8 @@ def feature_xor_raw(pairs: np.ndarray) -> np.ndarray:
 def feature_plant_water(pairs: np.ndarray) -> np.ndarray:
     """Map [soil_moisture, hours_since_last_water] pairs to raw 2D features."""
     return np.asarray(pairs, dtype=np.float64).reshape(-1, 2)
+
+
+def feature_needs_attention(triples: np.ndarray) -> np.ndarray:
+    """Map [activity_drop, time_since_check, value_deviation] triples to raw 3D features."""
+    return np.asarray(triples, dtype=np.float64).reshape(-1, 3)

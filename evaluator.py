@@ -11,6 +11,7 @@ from model import (
     feature_controller,
     feature_even_odd,
     feature_gt_half,
+    feature_needs_attention,
     feature_plant_water,
     feature_xor,
     feature_xor_raw,
@@ -235,6 +236,60 @@ def evaluate_plant_water(weights: WeightDict) -> float:
 def evaluate_plant_water_soft(weights: WeightDict) -> EvalResult:
     """Evaluate plant watering using negative MSE on sigmoid outputs (higher is better)."""
     _, inputs, targets = _plant_water_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def _needs_attention_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """30 realistic readings: [activity_drop, time_since_check, value_deviation] in [0, 1].
+
+    Base rule: 1 if (activity_drop > 0.6 and time_since_check > 0.4)
+               or (value_deviation > 0.75)
+               or (activity_drop > 0.45 and value_deviation > 0.5).
+    Adds deterministic label noise on 2 borderline points (indices 14 and 15).
+    """
+    triples = np.array(
+        [
+            # Normal / low-risk readings (15 points)
+            [0.05, 0.10, 0.12], [0.15, 0.20, 0.18], [0.22, 0.15, 0.25],
+            [0.10, 0.45, 0.20], [0.28, 0.35, 0.30], [0.35, 0.25, 0.15],
+            [0.40, 0.30, 0.28], [0.18, 0.60, 0.35], [0.30, 0.70, 0.40],
+            [0.42, 0.55, 0.42], [0.50, 0.25, 0.35], [0.65, 0.20, 0.30],
+            [0.72, 0.30, 0.22], [0.25, 0.80, 0.58], [0.58, 0.38, 0.48],
+            # Needs-attention readings (15 points)
+            [0.62, 0.45, 0.25], [0.70, 0.55, 0.32], [0.82, 0.60, 0.40],
+            [0.90, 0.75, 0.55], [0.68, 0.85, 0.20], [0.15, 0.20, 0.80],
+            [0.30, 0.35, 0.88], [0.10, 0.50, 0.92], [0.42, 0.15, 0.79],
+            [0.50, 0.30, 0.55], [0.55, 0.25, 0.62], [0.48, 0.60, 0.58],
+            [0.58, 0.50, 0.68], [0.75, 0.48, 0.70], [0.85, 0.90, 0.85],
+        ],
+        dtype=np.float64,
+    )
+    inputs = feature_needs_attention(triples)
+    ad, tc, vd = triples[:, 0], triples[:, 1], triples[:, 2]
+    targets = (
+        ((ad > 0.6) & (tc > 0.4))
+        | (vd > 0.75)
+        | ((ad > 0.45) & (vd > 0.5))
+    ).astype(np.float64)
+    # Deterministic label noise on 2 borderline points.
+    targets[14] = 1.0 - targets[14]
+    targets[15] = 1.0 - targets[15]
+    return triples, inputs, targets
+
+
+def evaluate_needs_attention(weights: WeightDict) -> float:
+    """Evaluate hard accuracy on the 30 needs-attention readings."""
+    _, inputs, targets = _needs_attention_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_needs_attention_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate needs-attention using negative MSE on sigmoid outputs (higher is better)."""
+    _, inputs, targets = _needs_attention_data()
     probabilities = forward_sigmoid(weights, inputs).ravel()
     loss = mse_loss(probabilities, targets)
     return EvalResult(loss=loss, score=-loss)
