@@ -85,11 +85,7 @@ def merge_selected_layers(
     layer_keys: tuple[str, ...] | list[str] | set[str],
     alpha: float = 0.5,
 ) -> WeightDict:
-    """Blend only the listed layers from weights_a/weights_b and copy the rest from weights_a.
-
-    If a selected layer has a shape mismatch (for example, W1 of shape (2, 4) vs (1, 4)),
-    the overlapping slice is blended and the remaining entries stay from weights_a.
-    """
+    """Blend only matching-shape listed layers from weights_a/weights_b; copy the rest from weights_a."""
     selected = set(layer_keys)
     merged: WeightDict = {}
     for name, arr_a in weights_a.items():
@@ -98,18 +94,12 @@ def merge_selected_layers(
             continue
 
         arr_b = weights_b[name]
-        if arr_a.shape == arr_b.shape:
-            merged[name] = (1.0 - alpha) * arr_a + alpha * arr_b
-        elif arr_a.ndim == arr_b.ndim:
-            result = arr_a.copy()
-            slices = tuple(slice(0, min(sa, sb)) for sa, sb in zip(arr_a.shape, arr_b.shape))
-            result[slices] = (1.0 - alpha) * arr_a[slices] + alpha * arr_b[slices]
-            merged[name] = result
-        else:
-            raise ValueError(
-                f"Cannot merge layer '{name}' with incompatible ranks: "
-                f"{arr_a.shape} vs {arr_b.shape}."
-            )
+        if arr_a.shape != arr_b.shape:
+            # Safely skip incompatible shapes and keep the first bot's layer intact.
+            merged[name] = arr_a.copy()
+            continue
+
+        merged[name] = (1.0 - alpha) * arr_a + alpha * arr_b
     return merged
 
 

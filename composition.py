@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from model import WeightDict, feature_even_odd, forward_sigmoid
+from model import WeightDict, feature_even_odd, feature_gt_half, forward_sigmoid
 
 ROUTE_THRESHOLD = 5.0
 
@@ -30,7 +30,10 @@ def route_with_info(
         inp = feature_even_odd(float(x))
         output = float(forward_sigmoid(weights_even_odd, inp).ravel()[0])
     else:
-        inp = np.array([[float(x)]], dtype=np.float64)
+        if weights_gt_half["W1"].shape[0] == 2:
+            inp = feature_gt_half(float(x))
+        else:
+            inp = np.array([[float(x)]], dtype=np.float64)
         output = float(forward_sigmoid(weights_gt_half, inp).ravel()[0])
     return bot_name, output
 
@@ -44,6 +47,25 @@ def route_by_input(
     """Route input x to either the even/odd or gt_half minibot and return its sigmoid output."""
     _, output = route_with_info(weights_even_odd, weights_gt_half, x, threshold=threshold)
     return output
+
+
+def ensemble_outputs(
+    weights_a: WeightDict,
+    weights_b: WeightDict,
+    x: float,
+    alpha: float = 0.5,
+) -> float:
+    """Run both bots (even_odd and gt_half) with their proper features and blend outputs."""
+    inp_a = feature_even_odd(float(x))
+    out_a = float(forward_sigmoid(weights_a, inp_a).ravel()[0])
+
+    if weights_b["W1"].shape[0] == 2:
+        inp_b = feature_gt_half(float(x))
+    else:
+        inp_b = np.array([[float(x)]], dtype=np.float64)
+    out_b = float(forward_sigmoid(weights_b, inp_b).ravel()[0])
+
+    return float(alpha * out_a + (1.0 - alpha) * out_b)
 
 
 def make_composed_test_cases(
@@ -97,6 +119,21 @@ def evaluate_composed(
         print(f"  Contribution [{bot_name:<8}]: {c}/{t} ({acc:.2f})")
 
     return float(total_correct / len(xs))
+
+
+def evaluate_ensemble(
+    weights_a: WeightDict,
+    weights_b: WeightDict,
+    alpha: float = 0.5,
+    threshold: float = ROUTE_THRESHOLD,
+) -> float:
+    """Evaluate output-level ensemble accuracy on 20 balanced mixed test points."""
+    xs, targets = make_composed_test_cases(threshold=threshold)
+    predictions = np.array(
+        [int(ensemble_outputs(weights_a, weights_b, float(x), alpha=alpha) >= 0.5) for x in xs],
+        dtype=int,
+    )
+    return float(np.mean(predictions == targets))
 
 
 def save_composition_metadata(

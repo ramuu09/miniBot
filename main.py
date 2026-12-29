@@ -9,6 +9,7 @@ import numpy as np
 from composition import (
     ROUTE_THRESHOLD,
     evaluate_composed,
+    evaluate_ensemble,
     route_with_info,
     save_composition_metadata,
 )
@@ -17,6 +18,8 @@ from evaluator import (
     evaluate_even_odd,
     evaluate_even_odd_soft,
     evaluate_gt_half,
+    evaluate_gt_half_same,
+    evaluate_gt_half_same_soft,
     evaluate_gt_half_soft,
 )
 from model import WeightDict, count_parameters, forward_sigmoid
@@ -25,8 +28,10 @@ from self_improve import ImprovementConfig, run_improvement_loop
 from weight_generator import (
     even_odd_config,
     generate_even_odd_weights,
+    generate_gt_half_same_weights,
     generate_gt_half_weights,
     gt_half_config,
+    gt_half_same_config,
 )
 from weight_writer import (
     load_minibot_weights,
@@ -250,6 +255,51 @@ def main() -> None:
     print(f"Saved weights to {gt_path}")
     print(f"Saved metadata to {gt_meta_path}")
 
+    # --- Task 2 (same architecture): Greater Than 0.5 (2 -> 4 -> 1) ---
+    print("\nSecond task same-architecture (x > 0.5, 2->4->1):")
+    gt_same_cfg = gt_half_same_config()
+    gt_same_cfg.validate()
+    gt_same_seed = args.seed + 20
+    gt_same_weights = generate_gt_half_same_weights(seed=gt_same_seed)
+    print(
+        f"GT-0.5 Same Model | {gt_same_cfg.input_dim}->{gt_same_cfg.hidden_dim}->{gt_same_cfg.output_dim} "
+        f"(params={count_parameters(gt_same_weights)}, seed={gt_same_seed})"
+    )
+    gt_same_init_soft = evaluate_gt_half_same_soft(gt_same_weights)
+    gt_same_init_hard = evaluate_gt_half_same(gt_same_weights)
+    print(
+        f"Initial | soft={gt_same_init_soft.score:.6f} | "
+        f"hard_acc={gt_same_init_hard:.2f} ({int(round(gt_same_init_hard * 20))}/20)"
+    )
+
+    gt_same_loop_cfg = ImprovementConfig(
+        steps=80,
+        population_size=16,
+        noise_scale=0.15,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=gt_same_seed,
+    )
+    gt_same_best, gt_same_best_soft, gt_same_best_hard = run_with_soft_search(
+        gt_same_weights,
+        soft_eval_fn=evaluate_gt_half_same_soft,
+        hard_eval_fn=evaluate_gt_half_same,
+        loop_config=gt_same_loop_cfg,
+    )
+    print(
+        f"Final   | soft={gt_same_best_soft.score:.6f} | "
+        f"hard_acc={gt_same_best_hard:.2f} ({int(round(gt_same_best_hard * 20))}/20)"
+    )
+
+    gt_same_path, gt_same_meta_path = save_minibot(
+        gt_same_best,
+        weights_path="minibots/gt_half_same.npy",
+        task_name="gt_half_same",
+        accuracy=gt_same_best_hard,
+    )
+    print(f"Saved weights to {gt_same_path}")
+    print(f"Saved metadata to {gt_same_meta_path}")
+
     # --- Registry listing ---
     print("\nMinibot registry (minibots/):")
     for entry in list_bots():
@@ -263,11 +313,11 @@ def main() -> None:
         f"\nComposition demo (load saved bots & route with threshold abs(x) > {args.threshold:g}):"
     )
     loaded_eo = load_bot("even_odd")
-    loaded_gt = load_bot("gt_half")
+    loaded_gt_same = load_bot("gt_half_same")
     for sample_x in (0.2, 0.5, 0.8, 6.0, 11.0, -8.0):
         chosen, output = route_with_info(
             loaded_eo,
-            loaded_gt,
+            loaded_gt_same,
             sample_x,
             threshold=args.threshold,
         )
@@ -276,7 +326,7 @@ def main() -> None:
 
     composed_acc = evaluate_composed(
         loaded_eo,
-        loaded_gt,
+        loaded_gt_same,
         threshold=args.threshold,
     )
     print(
@@ -284,22 +334,17 @@ def main() -> None:
         f"({int(round(composed_acc * 20))}/20)"
     )
 
-    # --- Targeted layer-1 merge demo (W1, b1) ---
-    print("\nLayer-wise merge demo (blend W1, b1 of even_odd with gt_half, alpha=0.5):")
-    hybrid = merge_selected_layers(loaded_eo, loaded_gt, ("W1", "b1"), alpha=0.5)
+    # --- Safe layer-wise merge (same 2->4->1 architecture) ---
+    print("\nSafe layer-wise merge (even_odd + gt_half_same, layers W1, b1, alpha=0.5):")
+    hybrid = merge_selected_layers(loaded_eo, loaded_gt_same, ("W1", "b1"), alpha=0.5)
     hybrid_eo_acc = evaluate_even_odd(hybrid)
-
-    gt_xs = np.linspace(0.0, 1.0, 20, dtype=np.float64)
-    gt_targets = (gt_xs > 0.5).astype(int)
-    gt_inputs = np.column_stack([gt_xs, np.zeros_like(gt_xs)])
-    gt_probs = forward_sigmoid(hybrid, gt_inputs).ravel()
-    hybrid_gt_acc = float(np.mean((gt_probs >= 0.5).astype(int) == gt_targets))
+    hybrid_gt_acc = evaluate_gt_half_same(hybrid)
 
     print(
-        f"  Hybrid on even_odd: {hybrid_eo_acc:.2f} ({int(round(hybrid_eo_acc * 20))}/20)"
+        f"  Hybrid on even_odd    : {hybrid_eo_acc:.2f} ({int(round(hybrid_eo_acc * 20))}/20)"
     )
     print(
-        f"  Hybrid on gt_half : {hybrid_gt_acc:.2f} ({int(round(hybrid_gt_acc * 20))}/20)"
+        f"  Hybrid on gt_half_same: {hybrid_gt_acc:.2f} ({int(round(hybrid_gt_acc * 20))}/20)"
     )
 
     hybrid_path, hybrid_meta_path = save_minibot(
@@ -311,12 +356,25 @@ def main() -> None:
     print(f"  Saved hybrid weights to {hybrid_path}")
     print(f"  Saved hybrid metadata to {hybrid_meta_path}")
 
+    # --- Output-level ensemble ---
+    ensemble_acc = evaluate_ensemble(
+        loaded_eo,
+        loaded_gt_same,
+        alpha=0.5,
+        threshold=args.threshold,
+    )
+    print(
+        f"\nOutput ensemble (alpha=0.5, 20 balanced points): {ensemble_acc:.2f} "
+        f"({int(round(ensemble_acc * 20))}/20)"
+    )
+
     hybrid_summary = {
         "weights_path": str(hybrid_path),
         "merged_layers": ["W1", "b1"],
         "alpha": 0.5,
         "even_odd_accuracy": float(hybrid_eo_acc),
-        "gt_half_accuracy": float(hybrid_gt_acc),
+        "gt_half_same_accuracy": float(hybrid_gt_acc),
+        "ensemble_accuracy": float(ensemble_acc),
     }
 
     composed_meta = save_composition_metadata(
@@ -324,7 +382,7 @@ def main() -> None:
         threshold=args.threshold,
         accuracy=composed_acc,
         even_odd_accuracy=eo_best_hard,
-        gt_half_accuracy=gt_best_hard,
+        gt_half_accuracy=gt_same_best_hard,
         hybrid_summary=hybrid_summary,
     )
     print(f"Saved composition metadata to {composed_meta}")

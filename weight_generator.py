@@ -92,3 +92,15 @@ def generate_gt_half_weights(seed: int = 10) -> WeightDict:
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)
 
+
+def gt_half_same_config() -> ModelConfig:
+    """Return the 2 -> 4 -> 1 MLP config (17 params) matching even_odd for 'x > 0.5'."""
+    return ModelConfig(input_dim=2, hidden_dim=4, output_dim=1)
+
+
+def generate_gt_half_same_weights(seed: int = 20) -> WeightDict:
+    """Deterministically generate initial weights for the 2 -> 4 -> 1 'x > 0.5' MLP."""
+    cfg = gt_half_same_config()
+    rng = np.random.default_rng(seed)
+    return xavier_weights(cfg, rng=rng)
+

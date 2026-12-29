@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from model import WeightDict, feature_even_odd, forward, forward_sigmoid
+from model import WeightDict, feature_even_odd, feature_gt_half, forward, forward_sigmoid
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,24 @@ def evaluate_gt_half(weights: WeightDict) -> float:
 def evaluate_gt_half_soft(weights: WeightDict) -> EvalResult:
     """Evaluate 'x > 0.5' using negative MSE on sigmoid outputs (higher is better)."""
     inputs, targets = _gt_half_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def evaluate_gt_half_same(weights: WeightDict) -> float:
+    """Evaluate hard accuracy for the 2->4->1 'x > 0.5' bot using [x, 0.0] features."""
+    raw_inputs, targets = _gt_half_data()
+    inputs = feature_gt_half(raw_inputs.ravel())
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_gt_half_same_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate 2->4->1 'x > 0.5' using negative MSE on sigmoid outputs (higher is better)."""
+    raw_inputs, targets = _gt_half_data()
+    inputs = feature_gt_half(raw_inputs.ravel())
     probabilities = forward_sigmoid(weights, inputs).ravel()
     loss = mse_loss(probabilities, targets)
     return EvalResult(loss=loss, score=-loss)

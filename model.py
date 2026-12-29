@@ -56,3 +56,9 @@ def feature_even_odd(x: float | np.ndarray) -> np.ndarray:
     """Map scalar or 1D array inputs to 2D periodic features: [x % 2, sin(pi * x)]."""
     values = np.asarray(x, dtype=np.float64).ravel()
     return np.column_stack([values % 2.0, np.sin(np.pi * values)])
+
+
+def feature_gt_half(x: float | np.ndarray) -> np.ndarray:
+    """Map scalar or 1D array inputs to 2D features [x, 0.0] for the 2->4->1 gt_half bot."""
+    values = np.asarray(x, dtype=np.float64).ravel()
+    return np.column_stack([values, np.zeros_like(values)])
