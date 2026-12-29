@@ -80,3 +80,8 @@ def feature_xor(pairs: np.ndarray) -> np.ndarray:
     x1 = arr[:, 0]
     x2 = arr[:, 1]
     return np.column_stack([x1, x2, x1 * x2])
+
+
+def feature_xor_raw(pairs: np.ndarray) -> np.ndarray:
+    """Map 2-column XOR input pairs (x1, x2) to raw 2D features: [x1, x2]."""
+    return np.asarray(pairs, dtype=np.float64).reshape(-1, 2)

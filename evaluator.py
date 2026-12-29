@@ -12,6 +12,7 @@ from model import (
     feature_even_odd,
     feature_gt_half,
     feature_xor,
+    feature_xor_raw,
     forward,
     forward_sigmoid,
 )
@@ -169,6 +170,33 @@ def evaluate_xor(weights: WeightDict) -> float:
 def evaluate_xor_soft(weights: WeightDict) -> EvalResult:
     """Evaluate 2-input XOR using negative MSE on sigmoid outputs (higher is better)."""
     _, inputs, targets = _xor_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    loss = mse_loss(probabilities, targets)
+    return EvalResult(loss=loss, score=-loss)
+
+
+def _xor_raw_data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Classic 2-input XOR truth table with raw [x1, x2] features (no interaction term)."""
+    pairs = np.array(
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]],
+        dtype=np.float64,
+    )
+    inputs = feature_xor_raw(pairs)
+    targets = np.array([0.0, 1.0, 1.0, 0.0], dtype=np.float64)
+    return pairs, inputs, targets
+
+
+def evaluate_xor_raw(weights: WeightDict) -> float:
+    """Evaluate hard accuracy on the 4 raw XOR cases using sigmoid output."""
+    _, inputs, targets = _xor_raw_data()
+    probabilities = forward_sigmoid(weights, inputs).ravel()
+    predictions = (probabilities >= 0.5).astype(int)
+    return float(np.mean(predictions == targets.astype(int)))
+
+
+def evaluate_xor_raw_soft(weights: WeightDict) -> EvalResult:
+    """Evaluate raw 2-input XOR using negative MSE on sigmoid outputs (higher is better)."""
+    _, inputs, targets = _xor_raw_data()
     probabilities = forward_sigmoid(weights, inputs).ravel()
     loss = mse_loss(probabilities, targets)
     return EvalResult(loss=loss, score=-loss)

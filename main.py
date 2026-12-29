@@ -27,9 +27,11 @@ from evaluator import (
     evaluate_gt_half_same_soft,
     evaluate_gt_half_soft,
     evaluate_xor,
+    evaluate_xor_raw,
+    evaluate_xor_raw_soft,
     evaluate_xor_soft,
 )
-from model import WeightDict, count_parameters, feature_xor, forward_sigmoid
+from model import WeightDict, count_parameters, feature_xor, feature_xor_raw, forward_sigmoid
 from registry import list_bots, load_bot
 from self_improve import ImprovementConfig, run_improvement_loop
 from spawn import spawn_specialist
@@ -40,10 +42,12 @@ from weight_generator import (
     generate_even_odd_weights,
     generate_gt_half_same_weights,
     generate_gt_half_weights,
+    generate_xor_raw_weights,
     generate_xor_weights,
     gt_half_config,
     gt_half_same_config,
     xor_config,
+    xor_raw_config,
 )
 from weight_writer import (
     load_minibot_weights,
@@ -79,8 +83,9 @@ def run_with_soft_search(
     loop_config: ImprovementConfig,
     early_stop_hard_threshold: float | None = None,
     early_stop_patience: int = 3,
+    print_every: int = 10,
 ) -> tuple[WeightDict, EvalResult, float]:
-    """Run run_improvement_loop on a soft evaluator and print progress every 10 steps."""
+    """Run run_improvement_loop on a soft evaluator and print progress every print_every steps."""
     best_state = {"soft": float("-inf"), "hard": 0.0}
     hard_by_soft: dict[float, float] = {}
 
@@ -104,9 +109,9 @@ def run_with_soft_search(
         early_stop_patience=early_stop_patience,
     )
 
-    print("Progress (every 10 steps):")
+    print(f"Progress (every {print_every} steps):")
     for record in outcome.history:
-        if record.step % 10 == 0:
+        if record.step % print_every == 0:
             hard_acc = hard_by_soft.get(record.best_score, best_state["hard"])
             print(
                 f"  Step {record.step:>3}/{loop_config.steps} | "
@@ -563,6 +568,69 @@ def main() -> None:
         )
 
     print("\nRefreshed minibot registry (after XOR):")
+    for entry in list_bots():
+        print(
+            f"  - {entry['name']:<16} | task={entry['task']:<16} | "
+            f"acc={entry['accuracy']} | weights={entry['weights_path']}"
+        )
+
+    # --- Task 5: Harder XOR-raw specialist (raw [x1, x2], 2 -> 4 -> 1, 17 params) ---
+    print("\nXOR-raw task (2-input XOR with raw [x1, x2] features, 2->4->1):")
+    xor_raw_cfg = xor_raw_config()
+    xor_raw_cfg.validate()
+    xor_raw_seed = args.seed + 60
+    xor_raw_weights = generate_xor_raw_weights(seed=xor_raw_seed)
+    print(
+        f"XOR-raw Model | {xor_raw_cfg.input_dim}->{xor_raw_cfg.hidden_dim}->{xor_raw_cfg.output_dim} "
+        f"(params={count_parameters(xor_raw_weights)}, seed={xor_raw_seed})"
+    )
+    xor_raw_init_soft = evaluate_xor_raw_soft(xor_raw_weights)
+    xor_raw_init_hard = evaluate_xor_raw(xor_raw_weights)
+    print(
+        f"Initial | soft={xor_raw_init_soft.score:.6f} | "
+        f"hard_acc={xor_raw_init_hard:.2f} ({int(round(xor_raw_init_hard * 4))}/4)"
+    )
+
+    xor_raw_loop_cfg = ImprovementConfig(
+        steps=400,
+        population_size=32,
+        noise_scale=0.08,
+        min_noise_scale=0.01,
+        decay=0.985,
+        seed=xor_raw_seed,
+    )
+    xor_raw_best, xor_raw_best_soft, xor_raw_best_hard = run_with_soft_search(
+        xor_raw_weights,
+        soft_eval_fn=evaluate_xor_raw_soft,
+        hard_eval_fn=evaluate_xor_raw,
+        loop_config=xor_raw_loop_cfg,
+        early_stop_hard_threshold=1.0,
+        early_stop_patience=5,
+        print_every=50,
+    )
+    print(
+        f"Final   | soft={xor_raw_best_soft.score:.6f} | "
+        f"hard_acc={xor_raw_best_hard:.2f} ({int(round(xor_raw_best_hard * 4))}/4)"
+    )
+
+    xor_raw_path, xor_raw_meta_path = save_minibot(
+        xor_raw_best,
+        weights_path="minibots/xor_raw.npy",
+        task_name="xor_raw",
+        accuracy=xor_raw_best_hard,
+    )
+    print(f"Saved weights to {xor_raw_path}")
+    print(f"Saved metadata to {xor_raw_meta_path}")
+
+    print("XOR-raw predictions:")
+    xor_raw_probs = forward_sigmoid(xor_raw_best, feature_xor_raw(xor_pairs)).ravel()
+    for (x1, x2), prob, target in zip(xor_pairs, xor_raw_probs, xor_targets):
+        pred = int(prob >= 0.5)
+        print(
+            f"  ({int(x1)}, {int(x2)}) -> sigmoid={prob:.4f} | pred={pred} | target={target}"
+        )
+
+    print("\nRefreshed minibot registry (after XOR-raw):")
     for entry in list_bots():
         print(
             f"  - {entry['name']:<16} | task={entry['task']:<16} | "

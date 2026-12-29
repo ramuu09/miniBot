@@ -128,3 +128,15 @@ def generate_xor_weights(seed: int = 50) -> WeightDict:
     rng = np.random.default_rng(seed)
     return xavier_weights(cfg, rng=rng)
 
+
+def xor_raw_config() -> ModelConfig:
+    """Return the tiny 2 -> 4 -> 1 MLP config (17 params) for raw 2-input XOR."""
+    return ModelConfig(input_dim=2, hidden_dim=4, output_dim=1)
+
+
+def generate_xor_raw_weights(seed: int = 60) -> WeightDict:
+    """Deterministically generate initial weights for the 2 -> 4 -> 1 raw XOR MLP."""
+    cfg = xor_raw_config()
+    rng = np.random.default_rng(seed)
+    return xavier_weights(cfg, rng=rng)
+
