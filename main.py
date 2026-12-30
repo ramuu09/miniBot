@@ -17,6 +17,7 @@ from composition import (
     save_assembly_metadata,
     save_composition_metadata,
 )
+from direct_weight_writer import run_direct_duration_validation
 from evaluator import (
     EvalResult,
     evaluate_controller,
@@ -894,6 +895,17 @@ def main() -> None:
             f"  Saved {wav_path} | length={duration_sec:.3f}s "
             f"({len(frag_audio)} samples @ {sample_rate} Hz) | exists={wav_path.exists()}"
         )
+
+    print("\nDirect weight-writing validation (duration, 2->4->1):")
+    direct_weights, direct_acc, direct_history = run_direct_duration_validation(
+        max_attempts=5,
+        target_accuracy=0.90,
+        weights_path="minibots/duration_direct.npy",
+    )
+    print(
+        f"  Final saved accuracy (direct-written, params={count_parameters(direct_weights)}, "
+        f"attempts={len(direct_history)}): {direct_acc:.4f} -> minibots/duration_direct.npy"
+    )
 
     print("\nRefreshed minibot registry (after TTS swarm):")
     for entry in list_bots():
