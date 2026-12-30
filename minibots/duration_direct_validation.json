@@ -1,0 +1,49 @@
+{
+  "method": "direct-written",
+  "direct_weights_path": "minibots/duration_direct.npy",
+  "trained_weights_path": "minibots/duration.npy",
+  "num_examples": 25,
+  "direct_written_accuracy": 0.9817320384770295,
+  "trained_bot_accuracy": 0.9909991397289245,
+  "direct_written_hard_accuracy": 1.0,
+  "trained_bot_hard_accuracy": 1.0,
+  "hard_tolerance": 0.1,
+  "direct_written_mse": 0.00034922937512401697,
+  "trained_bot_mse": 0.000171932653445978,
+  "direct_written_params": 17,
+  "trained_bot_params": 17,
+  "better_model": "trained",
+  "date": "2026-12-30T07:28:22.962846+00:00",
+  "hello_durations": [
+    {
+      "char": "h",
+      "char_type": "consonant",
+      "direct_duration": 0.23,
+      "trained_duration": 0.251
+    },
+    {
+      "char": "e",
+      "char_type": "vowel",
+      "direct_duration": 0.678,
+      "trained_duration": 0.682
+    },
+    {
+      "char": "l",
+      "char_type": "consonant",
+      "direct_duration": 0.231,
+      "trained_duration": 0.222
+    },
+    {
+      "char": "l",
+      "char_type": "consonant",
+      "direct_duration": 0.257,
+      "trained_duration": 0.278
+    },
+    {
+      "char": "o",
+      "char_type": "vowel",
+      "direct_duration": 0.878,
+      "trained_duration": 0.89
+    }
+  ]
+}

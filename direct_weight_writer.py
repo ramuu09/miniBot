@@ -194,3 +194,130 @@ def run_direct_duration_validation(
     out_meta.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
     return best_weights, best_accuracy, history
+
+
+def compare_duration_bots(
+    direct_path: str | Path = "minibots/duration_direct.npy",
+    trained_path: str | Path = "minibots/duration.npy",
+    report_path: str | Path = "minibots/duration_direct_validation.json",
+    tolerance: float = 0.10,
+    char_bot: WeightDict | None = None,
+    pitch_bot: WeightDict | None = None,
+) -> dict[str, object]:
+    """Load both duration bots, compare on all 25 examples and 'hello', and save JSON report."""
+    from datetime import datetime, timezone
+
+    from model import count_parameters
+    from tts_fragments import DEFAULT_SAMPLE_RATE, render_with_fragments
+    from tts_swarm import compose_tts
+    from weight_writer import load_minibot_weights
+
+    direct_weights = load_minibot_weights(direct_path)
+    trained_weights = load_minibot_weights(trained_path)
+
+    _, (dur_x, dur_y), _ = _build_training_data()
+
+    direct_preds = forward_sigmoid(direct_weights, dur_x).ravel()
+    trained_preds = forward_sigmoid(trained_weights, dur_x).ravel()
+
+    direct_acc, direct_mse = _evaluate_duration(direct_weights, dur_x, dur_y)
+    trained_acc, trained_mse = _evaluate_duration(trained_weights, dur_x, dur_y)
+
+    direct_hard_acc = float(np.mean(np.abs(direct_preds - dur_y) <= tolerance))
+    trained_hard_acc = float(np.mean(np.abs(trained_preds - dur_y) <= tolerance))
+
+    direct_params = count_parameters(direct_weights)
+    trained_params = count_parameters(trained_weights)
+
+    print("\nSide-by-side duration validation (all 25 points):")
+    print(
+        f"  {'#':>2} | {'vow':>3} | {'pos':>5} | {'target':>6} | "
+        f"{'direct':>7} | {'trained':>7} | {'diff':>7}"
+    )
+    print("  " + "-" * 54)
+    for i in range(len(dur_y)):
+        is_vowel = int(dur_x[i, 0])
+        pos = dur_x[i, 1]
+        t = dur_y[i]
+        dp = direct_preds[i]
+        tp = trained_preds[i]
+        print(
+            f"  {i + 1:>2} | {is_vowel:>3} | {pos:>5.2f} | {t:>6.2f} | "
+            f"{dp:>7.4f} | {tp:>7.4f} | {dp - tp:>+7.4f}"
+        )
+
+    print("\nDuration validation metrics:")
+    print(
+        f"  Direct-written | params={direct_params} | 1-MAE={direct_acc:.4f} | "
+        f"hard_acc(|err|<={tolerance:.2f})={direct_hard_acc:.4f} | mse={direct_mse:.6f}"
+    )
+    print(
+        f"  Trained bot    | params={trained_params} | 1-MAE={trained_acc:.4f} | "
+        f"hard_acc(|err|<={tolerance:.2f})={trained_hard_acc:.4f} | mse={trained_mse:.6f}"
+    )
+
+    if direct_acc > trained_acc:
+        winner = "direct-written"
+    elif trained_acc > direct_acc:
+        winner = "trained"
+    else:
+        winner = "tie"
+
+    print("\nDuration comparison summary:")
+    print(f"  Direct-written accuracy : {direct_acc:.4f} (params={direct_params})")
+    print(f"  Trained-bot accuracy    : {trained_acc:.4f} (params={trained_params})")
+    print(f"  Better model            : {winner}")
+
+    hello_comparison: list[dict[str, object]] = []
+    if char_bot is not None and pitch_bot is not None:
+        direct_seq = compose_tts("hello", char_bot, direct_weights, pitch_bot)
+        trained_seq = compose_tts("hello", char_bot, trained_weights, pitch_bot)
+        direct_audio = render_with_fragments("hello", char_bot, direct_weights, pitch_bot)
+        trained_audio = render_with_fragments("hello", char_bot, trained_weights, pitch_bot)
+
+        print("\nFragment renderer comparison on 'hello':")
+        for d_item, t_item in zip(direct_seq, trained_seq):
+            d_dur = float(d_item["duration"])
+            t_dur = float(t_item["duration"])
+            print(
+                f"  '{d_item['char']}' ({d_item['char_type']:<9}) | "
+                f"direct_dur={d_dur:.3f} | trained_dur={t_dur:.3f} | diff={d_dur - t_dur:+.3f}"
+            )
+            hello_comparison.append(
+                {
+                    "char": d_item["char"],
+                    "char_type": d_item["char_type"],
+                    "direct_duration": d_dur,
+                    "trained_duration": t_dur,
+                }
+            )
+        print(
+            f"  Audio length: direct={len(direct_audio) / DEFAULT_SAMPLE_RATE:.3f}s "
+            f"vs trained={len(trained_audio) / DEFAULT_SAMPLE_RATE:.3f}s"
+        )
+
+    report: dict[str, object] = {
+        "method": "direct-written",
+        "direct_weights_path": str(direct_path),
+        "trained_weights_path": str(trained_path),
+        "num_examples": int(len(dur_y)),
+        "direct_written_accuracy": float(direct_acc),
+        "trained_bot_accuracy": float(trained_acc),
+        "direct_written_hard_accuracy": float(direct_hard_acc),
+        "trained_bot_hard_accuracy": float(trained_hard_acc),
+        "hard_tolerance": float(tolerance),
+        "direct_written_mse": float(direct_mse),
+        "trained_bot_mse": float(trained_mse),
+        "direct_written_params": int(direct_params),
+        "trained_bot_params": int(trained_params),
+        "better_model": winner,
+        "date": datetime.now(timezone.utc).isoformat(),
+    }
+    if hello_comparison:
+        report["hello_durations"] = hello_comparison
+
+    out_report = Path(report_path)
+    out_report.parent.mkdir(parents=True, exist_ok=True)
+    out_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"Saved validation report to {out_report}")
+    return report

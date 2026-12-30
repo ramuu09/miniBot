@@ -17,7 +17,7 @@ from composition import (
     save_assembly_metadata,
     save_composition_metadata,
 )
-from direct_weight_writer import run_direct_duration_validation
+from direct_weight_writer import compare_duration_bots, run_direct_duration_validation
 from evaluator import (
     EvalResult,
     evaluate_controller,
@@ -905,6 +905,14 @@ def main() -> None:
     print(
         f"  Final saved accuracy (direct-written, params={count_parameters(direct_weights)}, "
         f"attempts={len(direct_history)}): {direct_acc:.4f} -> minibots/duration_direct.npy"
+    )
+
+    compare_duration_bots(
+        direct_path="minibots/duration_direct.npy",
+        trained_path="minibots/duration.npy",
+        report_path="minibots/duration_direct_validation.json",
+        char_bot=char_bot,
+        pitch_bot=pitch_bot,
     )
 
     print("\nRefreshed minibot registry (after TTS swarm):")
